@@ -122,6 +122,16 @@ The main output is `AI1Emu.nro`. Companion NROs are generated under `build/switc
 
 The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, and the host checks pass (`bash scripts/run-host-tests.sh`). Gameplay on a Switch has not been verified for v0.5.0; later test builds have owner-reported gameplay (see [known issues](docs/KNOWN-ISSUES.md)). Since 0.5.1 an optional **Performance boost** (off by default) raises the CPU to 1785 MHz, Nintendo's own maximum; since 0.5.13 it also applies to 3DS through a sys-clk profile (CPU 1785 MHz, memory 1600 MHz). Nothing runs above Nintendo's clock limits.
 
+### Linux UI preview
+
+A windowed Linux build of the desktop preview (keyboard, mouse and game controllers) can be packaged on Linux or WSL with the SDL2 development headers installed (`sudo apt install build-essential libsdl2-dev` on Ubuntu):
+
+```sh
+bash scripts/build-linux-desktop.sh
+```
+
+It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-UI-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. Library, saves and settings are kept in `~/.local/share/ai1emu`. Like the Windows preview it **does not emulate games** yet: it shows the real interface with a generated in-game picture. The 0.5.17 package was built on Ubuntu 24.04 under WSL2 (needs glibc 2.38 or newer) and its window, capture tour and interactive start were checked under WSLg only; it has not been tested on a physical Linux PC, and the package is not published as a download.
+
 Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKING.md). Standardized hardware measurements have not been published yet. Reports identify the build, device, settings and measurement method.
 
 ## Credits and licensing

@@ -38,6 +38,36 @@ static uint32_t keyboardPad() {
  return bits;
 }
 
+// Any connected game controller, mapped by button label (SDL's standard layout).
+static std::vector<SDL_GameController*> controllers;
+static void openControllers() {
+ for (auto* c : controllers) SDL_GameControllerClose(c);
+ controllers.clear();
+ for (int i = 0; i < SDL_NumJoysticks(); ++i)
+  if (SDL_IsGameController(i))
+   if (auto* c = SDL_GameControllerOpen(i)) controllers.push_back(c);
+}
+static uint32_t controllerPad() {
+ uint32_t bits = 0;
+ const std::pair<SDL_GameControllerButton, uint32_t> buttons[] = {
+  {SDL_CONTROLLER_BUTTON_A, pad::A}, {SDL_CONTROLLER_BUTTON_B, pad::B}, {SDL_CONTROLLER_BUTTON_X, pad::X}, {SDL_CONTROLLER_BUTTON_Y, pad::Y},
+  {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, pad::L}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, pad::R}, {SDL_CONTROLLER_BUTTON_START, pad::Plus}, {SDL_CONTROLLER_BUTTON_BACK, pad::Minus},
+  {SDL_CONTROLLER_BUTTON_DPAD_UP, pad::Up}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, pad::Down}, {SDL_CONTROLLER_BUTTON_DPAD_LEFT, pad::Left}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, pad::Right},
+  {SDL_CONTROLLER_BUTTON_LEFTSTICK, pad::LStick}, {SDL_CONTROLLER_BUTTON_RIGHTSTICK, pad::RStick}};
+ const int dead = 16000;
+ for (auto* c : controllers) {
+  for (auto& b : buttons) if (SDL_GameControllerGetButton(c, b.first)) bits |= b.second;
+  if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > dead) bits |= pad::ZL;
+  if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > dead) bits |= pad::ZR;
+  int x = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), y = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
+  if (x < -dead) bits |= pad::Left;
+  if (x > dead) bits |= pad::Right;
+  if (y < -dead) bits |= pad::Up;
+  if (y > dead) bits |= pad::Down;
+ }
+ return bits;
+}
+
 // A small generated top-down scene that stands in for a GBA game picture.
 static std::vector<Uint32> fakeFrame(int seed) {
  const int W = 240, H = 160;
@@ -60,6 +90,7 @@ static std::vector<Uint32> fakeFrame(int seed) {
 int main(int argc, char** argv) {
  SDL_SetMainReady();
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
+ if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0) openControllers();
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
  SDL_Window* w = SDL_CreateWindow("AI1 Emu v" AI1EMU_VERSION " - UI preview", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
  SDL_Renderer* r = SDL_CreateRenderer(w, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
@@ -130,6 +161,7 @@ int main(int argc, char** argv) {
    SDL_Event e;
    while (SDL_PollEvent(&e)) {
     if (e.type == SDL_QUIT) running = false;
+    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) openControllers();
     if (!session) {
      auto cmd = ui.handlePointer(e);
      if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
@@ -140,7 +172,7 @@ int main(int argc, char** argv) {
     }
     if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F12) { render(); screenshot(r, "screenshots/manual-" + std::to_string(SDL_GetTicks()) + ".bmp"); }
    }
-   uint32_t held = keyboardPad() | (capture && phase >= 17 ? uint32_t(pad::RStick) : 0u), down = held & ~lastPad;
+   uint32_t held = keyboardPad() | (capture ? 0u : controllerPad()) | (capture && phase >= 17 ? uint32_t(pad::RStick) : 0u), down = held & ~lastPad;
    lastPad = held;
    ui.padHeld = held;
    if (session) {
@@ -187,6 +219,7 @@ int main(int argc, char** argv) {
   if (session) session->finish(false);
   SDL_DestroyTexture(gameTexture);
  }
+ for (auto* c : controllers) SDL_GameControllerClose(c);
  SDL_DestroyRenderer(r);
  SDL_DestroyWindow(w);
  SDL_Quit();
