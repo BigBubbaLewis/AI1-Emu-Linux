@@ -19,6 +19,13 @@ enum : uint32_t {
 
 namespace ui {
 
+// Desktop builds turn this on while the keyboard is in use, so on-screen hints name
+// keys (Enter, Esc, Q, E, ...) instead of controller buttons. Off on Switch.
+extern bool keyboardHints;
+// The label to show for a controller label such as "A", "ZL" or "+ -" (space-separated
+// labels are translated one by one; "+ -" together becomes "Tab").
+std::string keyLabel(const std::string& padLabel);
+
 struct Theme {
  std::string id, name;
  SDL_Color bg, surf, surf2, line, text, muted, acc, accText, btn, btnText;

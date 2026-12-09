@@ -11,10 +11,20 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+static const int lookCount = 5;
+#else
+static const int lookCount = 4;
+#endif
 namespace fs = std::filesystem;
 using ui::Icon;
 
 namespace {
+// Width Painter::button gives a hint, after any keyboard translation of its label.
+int buttonWidth(ui::Painter& p, const std::string& padLabel) {
+ const std::string label = ui::keyLabel(padLabel);
+ return label.size() > 1 ? std::max(30, p.measure(label, 14, ui::Heavy) + 16) : 30;
+}
 enum Item { Resume, SaveState, LoadState, Rewind, Speed, Cheats, Display, Controls, Screenshot, Restart, Quit, ItemCount };
 const char* itemName(int i) {
  static const char* names[ItemCount] = {"Resume", "Save state", "Load state", "Rewind", "Speed", "Cheats", "Display", "Controls", "Screenshot", "Restart", "Save and quit"};
@@ -236,7 +246,7 @@ void GameSession::adjust(int d) {
    if (!opt.screenModes) return;
    settings.screen = cycle(settings.screen, opt.n64 ? 2 : 3);
   }
-  if (row == 2) { if (!opt.looks) return; settings.look = cycle(settings.look, 4); }
+  if (row == 2) { if (!opt.looks) return; settings.look = cycle(settings.look, lookCount); }
   if (row == 3 && opt.dualScreen) { settings.dsThreaded = !settings.dsThreaded; toast("Takes effect the next time you start this game", Icon::Info); }
   settingsDirty = true;
  }
@@ -516,7 +526,7 @@ SDL_Rect GameSession::gameRect(int w, int h, double aspect) const {
 SDL_ScaleMode GameSession::scaleMode() const { return settings.look == 1 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest; }
 
 void GameSession::drawLook(const SDL_Rect& dst, int sourceHeight) {
- if (settings.look < 2 || sourceHeight <= 0 || !opt.looks) return;
+ if (settings.look < 2 || settings.look > 3 || sourceHeight <= 0 || !opt.looks) return;
  float step = float(dst.h) / sourceHeight;
  if (step < 2.f) return;
  std::vector<SDL_Rect> lines;
@@ -564,14 +574,18 @@ void GameSession::drawOverlay() {
   pill(1248 - w, 642, toastIcon, toastText, false);
  }
  if (now < tipUntil) {
-  std::string a = "Press ", b = " together for the menu";
-  int wa = p.measure(a, 16, ui::Bold), wb = p.measure(b, 16, ui::Bold), total = wa + wb + 30 + 8 + 30 + 40;
+  std::string a = "Press ", b = ui::keyboardHints ? " for the menu" : " together for the menu";
+  int keysW = ui::keyboardHints ? buttonWidth(p, "+ -") + 4 : 30 + 4 + 30 + 4;
+  int wa = p.measure(a, 16, ui::Bold), wb = p.measure(b, 16, ui::Bold), total = wa + wb + keysW + 40;
   int x = 640 - total / 2;
   p.round(x, 28, total, 46, 12, glass);
   p.text(a, x + 20, 41, 16, white, ui::Bold);
   int bx = x + 20 + wa;
-  bx += p.button("+", bx, 51, white, {28, 29, 33, 255}) + 4;
-  bx += p.button("-", bx, 51, white, {28, 29, 33, 255}) + 4;
+  if (ui::keyboardHints) bx += p.button("+ -", bx, 51, white, {28, 29, 33, 255}) + 4;
+  else {
+   bx += p.button("+", bx, 51, white, {28, 29, 33, 255}) + 4;
+   bx += p.button("-", bx, 51, white, {28, 29, 33, 255}) + 4;
+  }
   p.text(b, bx + 2, 41, 16, white, ui::Bold);
  }
 }
@@ -607,7 +621,8 @@ void GameSession::drawFooter(int x, int y, int w, const std::vector<std::pair<st
   int lw = p.measure(it->second, 16, ui::Bold);
   cx -= lw;
   p.text(it->second, cx, y + 20, 16, p.theme.text, ui::Bold);
-  int bw = it->first.size() > 1 ? std::max(30, p.measure(it->first, 14, ui::Heavy) + 16) : 30;
+  const std::string key = ui::keyLabel(it->first);
+  int bw = key.size() > 1 ? std::max(30, p.measure(key, 14, ui::Heavy) + 16) : 30;
   cx -= bw + 9;
   p.button(it->first, cx, y + 29, p.theme.btn, p.theme.btnText);
   cx -= 26;
@@ -723,7 +738,11 @@ void GameSession::drawRows(int x, int y, int w) {
   rows.push_back({"Settings apply to", perGame ? "Only this game" : "Every game without its own settings", 0, applyTo, perGame ? 0 : 1, true});
   if (opt.dualScreen && opt.dsLayout) rows.push_back({"Screen layout", "Also: click the left stick (L3) while playing", 0, {"Side by side", "Stacked", "Large top"}, *opt.dsLayout % 3, true});
   else rows.push_back({"Screen size", opt.screenModes ? "Pixel perfect keeps every pixel the same size" : "Not available for this console", 0, opt.n64 ? std::vector<std::string>{"Fit", "Stretch"} : std::vector<std::string>{"Fit", "Pixel perfect", "Stretch"}, opt.n64 ? (settings.screen == 2 ? 1 : 0) : settings.screen, opt.screenModes});
+  #ifdef RETROVERSE_WINDOWS_PREVIEW
+  rows.push_back({"Look", opt.looks ? "Crisp keeps pixels sharp and even at any size; Smooth softens them; LCD and CRT add a retro screen" : "Not available for this console", 0, {"Sharp", "Smooth", "LCD", "CRT", "Crisp"}, settings.look, opt.looks});
+#else
   rows.push_back({"Look", opt.looks ? "Smooth softens pixels; LCD and CRT add a retro screen" : "Not available for this console", 0, {"Sharp", "Smooth", "LCD", "CRT"}, settings.look, opt.looks});
+#endif
   if (opt.dualScreen) rows.push_back({"3D rendering", "Two cores is faster in 3D games. Applies when the game next starts.", 0, {"Two cores", "One core"}, settings.dsThreaded ? 0 : 1, true});
  }
  int ry = y;
@@ -828,9 +847,10 @@ void GameSession::drawPane(int x, int y, int w, int h) {
   rows.push_back({"Touch", opt.dualScreen ? "Use the bottom screen directly" : "Tap the top-right corner for the menu"});
   int ry = body;
   for (auto& rr : rows) {
-   int kw = std::max(44, p.measure(rr.first, 15, ui::Heavy) + 24);
+   const std::string keys = ui::keyLabel(rr.first);
+   int kw = std::max(44, p.measure(keys, 15, ui::Heavy) + 24);
    p.round(cx, ry, kw, 34, 17, t.btn);
-   p.text(rr.first, cx, ry + 8, 15, t.btnText, ui::Heavy, kw, ui::AlignCenter);
+   p.text(keys, cx, ry + 8, 15, t.btnText, ui::Heavy, kw, ui::AlignCenter);
    p.text(rr.second, cx + kw + 18, ry + 7, 17, t.text, ui::Bold, cw - kw - 20);
    ry += 50;
   }
@@ -869,6 +889,6 @@ void GameSession::drawDialog() {
  p.fill(x, y + h - 70, w, 2, t.line);
  int bx = x + w - 32;
  int lw = p.measure("Cancel", 16, ui::Bold);
- bx -= lw; p.text("Cancel", bx, y + h - 45, 16, t.text, ui::Bold); bx -= 39; p.button("B", bx, y + h - 36, t.btn, t.btnText);
- bx -= 28; lw = p.measure(yes, 16, ui::Bold); bx -= lw; p.text(yes, bx, y + h - 45, 16, t.text, ui::Bold); bx -= 39; p.button("A", bx, y + h - 36, t.acc, t.accText);
+ bx -= lw; p.text("Cancel", bx, y + h - 45, 16, t.text, ui::Bold); bx -= buttonWidth(p, "B") + 9; p.button("B", bx, y + h - 36, t.btn, t.btnText);
+ bx -= 28; lw = p.measure(yes, 16, ui::Bold); bx -= lw; p.text(yes, bx, y + h - 45, 16, t.text, ui::Bold); bx -= buttonWidth(p, "A") + 9; p.button("A", bx, y + h - 36, t.acc, t.accText);
 }

@@ -122,15 +122,31 @@ The main output is `AI1Emu.nro`. Companion NROs are generated under `build/switc
 
 The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, and the host checks pass (`bash scripts/run-host-tests.sh`). Gameplay on a Switch has not been verified for v0.5.0; later test builds have owner-reported gameplay (see [known issues](docs/KNOWN-ISSUES.md)). Since 0.5.1 an optional **Performance boost** (off by default) raises the CPU to 1785 MHz, Nintendo's own maximum; since 0.5.13 it also applies to 3DS through a sys-clk profile (CPU 1785 MHz, memory 1600 MHz). Nothing runs above Nintendo's clock limits.
 
-### Linux UI preview
+### Linux preview
 
-A windowed Linux build of the desktop preview (keyboard, mouse and game controllers) can be packaged on Linux or WSL with the SDL2 development headers installed (`sudo apt install build-essential libsdl2-dev` on Ubuntu):
+A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. DS, DSi, N64 and 3DS are not in the Linux build yet. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
 
 ```sh
 bash scripts/build-linux-desktop.sh
 ```
 
-It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-UI-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. Library, saves and settings are kept in `~/.local/share/ai1emu`. Like the Windows preview it **does not emulate games** yet: it shows the real interface with a generated in-game picture. The 0.5.17 package was built on Ubuntu 24.04 under WSL2 (needs glibc 2.38 or newer) and its window, capture tour and interactive start were checked under WSLg only; it has not been tested on a physical Linux PC, and the package is not published as a download.
+It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. Games go in `~/.local/share/ai1emu/data/roms/<console>/`, where saves and settings are kept too. In a game, Tab (or = and − together) opens the menu.
+
+Desktop additions in the Linux build:
+
+- **Keyboard hints**: on-screen button hints show keys (Enter, Esc, Q/E, Tab) while you use the keyboard, and controller buttons once a controller is used. Controllers are detected when plugged in.
+- **Fullscreen**: F11 or `./ai1emu --fullscreen`, remembered between sessions. The mouse pointer hides while idle.
+- **Portable mode**: create an empty file named `portable` next to `ai1emu` to keep all data in `userdata/` beside the app.
+- **More game folders**: drag a folder (another drive, a shared folder) onto the library window to add it; folders are listed in `game-folders.txt` in the data folder, and F5 rescans.
+- **Box art**: missing covers download in the background from libretro-thumbnails (see Network use).
+- **Play time per console** on the About page, **theme files** (`*.theme` files in `themes/`, made with the theme editor or shared by others, appear as choices, up to four) and **automatic save backups** (the last 10 different `.sav` files are kept in `<save>.backups/` when a game closes; restoring is by copying a file back for now).
+- **Performance overlay**: F3 in a game shows frames shown per second, emulation speed, milliseconds per emulated frame, CPU use and memory. GPU load is not shown because Linux has no portable source for it.
+- **Crisp look**: a fifth display look that scales pixels to a whole multiple first and then smoothly to the screen, so every pixel is the same size at any window size.
+- **Smoother play**: frames are timed against the audio queue, and when a core changes its sample rate mid-game (mGBA does this in Pokémon Emerald, 32768 to 65536 Hz) sound is converted to the open device's rate instead of piling up and being cut. `AI1EMU_PACING=vsync` uses vsync pacing instead.
+
+Testing of the 0.5.17 package (built on Ubuntu 24.04 under WSL2; needs glibc 2.38 or newer), under WSLg only: the library's capture tour, each emulator running 180 frames of a small hand-written test program with the expected picture and audio samples reaching an open audio device, a host test of extra game folders, and captures of the Crisp look and the performance overlay. Owner report (2026-12-07, WSLg): opening a test program from the library, opening the in-game menu and choosing Save and quit returned to the library, and Pokémon Emerald stuttered before the pacing changes; after them, Emerald "sounds way better" (same day, WSLg).
+
+Pokémon Emerald timing, measured with the runner's built-in statistics (`AI1EMU_TEST_FRAMES=1800`, 30 seconds from boot without input, WSLg on Windows 11, X11 video, OpenGL renderer, 60 Hz display, default settings): before the changes, 64 frames arrived more than 25 ms after the previous one and the audio queue was cleared 39 times (each an audible skip). After them, in the better of two runs, 11 late frames and no audio clears, 16.8 ms average frame gap. The other run had one 6.7-second freeze while the WSLg audio server stopped accepting sound, then 16 late frames. These are single runs on one PC under WSLg, not a benchmark. Controllers, audible sound quality and longer play sessions have not been checked, the package has not been tested on a physical Linux PC, and it is not published as a download.
 
 Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKING.md). Standardized hardware measurements have not been published yet. Reports identify the build, device, settings and measurement method.
 

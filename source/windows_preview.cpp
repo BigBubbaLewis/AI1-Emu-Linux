@@ -11,8 +11,22 @@
 #include "library_ui.h"
 #include "platform_library.h"
 #include "runtime_paths.h"
+#include "desktop_input.h"
+#include "desktop_window.h"
+#include "desktop_text_entry.h"
+#ifdef AI1EMU_DESKTOP_NETWORK
+#include "cover_fetch.h"
+#endif
+#include <functional>
 #include <algorithm>
+#ifdef __linux__
+#include <cerrno>
+#include <fstream>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -38,35 +52,37 @@ static uint32_t keyboardPad() {
  return bits;
 }
 
-// Any connected game controller, mapped by button label (SDL's standard layout).
-static std::vector<SDL_GameController*> controllers;
-static void openControllers() {
- for (auto* c : controllers) SDL_GameControllerClose(c);
- controllers.clear();
- for (int i = 0; i < SDL_NumJoysticks(); ++i)
-  if (SDL_IsGameController(i))
-   if (auto* c = SDL_GameControllerOpen(i)) controllers.push_back(c);
+#ifdef __linux__
+// Linux: real emulation. Each console's emulator is a separate runner program in
+// <app>/cores/ (as on Switch, cores with different licenses are never linked
+// together). The library hides its window, runs the runner with the Switch argument
+// list "<game> <data root> <platform> <play|resume> <cover>" and waits for it.
+static std::string runnerFor(Platform platform) {
+ std::error_code ec;
+ auto exe = fs::read_symlink("/proc/self/exe", ec);
+ if (ec) return {};
+ std::string core = platformInfo(platform).core;
+ if (core.empty()) core = "mgba"; // GBA / GB / GBC run in-process on Switch
+ if (core.size() > 4 && core.compare(core.size() - 4, 4, ".nro") == 0) core.resize(core.size() - 4);
+ auto path = exe.parent_path() / "cores" / core;
+ return fs::exists(path, ec) ? path.string() : std::string();
 }
-static uint32_t controllerPad() {
- uint32_t bits = 0;
- const std::pair<SDL_GameControllerButton, uint32_t> buttons[] = {
-  {SDL_CONTROLLER_BUTTON_A, pad::A}, {SDL_CONTROLLER_BUTTON_B, pad::B}, {SDL_CONTROLLER_BUTTON_X, pad::X}, {SDL_CONTROLLER_BUTTON_Y, pad::Y},
-  {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, pad::L}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, pad::R}, {SDL_CONTROLLER_BUTTON_START, pad::Plus}, {SDL_CONTROLLER_BUTTON_BACK, pad::Minus},
-  {SDL_CONTROLLER_BUTTON_DPAD_UP, pad::Up}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, pad::Down}, {SDL_CONTROLLER_BUTTON_DPAD_LEFT, pad::Left}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, pad::Right},
-  {SDL_CONTROLLER_BUTTON_LEFTSTICK, pad::LStick}, {SDL_CONTROLLER_BUTTON_RIGHTSTICK, pad::RStick}};
- const int dead = 16000;
- for (auto* c : controllers) {
-  for (auto& b : buttons) if (SDL_GameControllerGetButton(c, b.first)) bits |= b.second;
-  if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > dead) bits |= pad::ZL;
-  if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > dead) bits |= pad::ZR;
-  int x = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), y = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
-  if (x < -dead) bits |= pad::Left;
-  if (x > dead) bits |= pad::Right;
-  if (y < -dead) bits |= pad::Up;
-  if (y > dead) bits |= pad::Down;
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args) {
+ pid_t pid = fork();
+ if (pid < 0) return false;
+ if (pid == 0) {
+  std::vector<char*> argv{const_cast<char*>(runner.c_str())};
+  for (auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+  argv.push_back(nullptr);
+  setenv("AI1EMU_HINTS", ui::keyboardHints ? "keys" : "pad", 1);
+  execv(runner.c_str(), argv.data());
+  _exit(127);
  }
- return bits;
+ int status = 0;
+ while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+ return true;
 }
+#endif
 
 // A small generated top-down scene that stands in for a GBA game picture.
 static std::vector<Uint32> fakeFrame(int seed) {
@@ -90,28 +106,44 @@ static std::vector<Uint32> fakeFrame(int seed) {
 int main(int argc, char** argv) {
  SDL_SetMainReady();
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
- if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0) openControllers();
+ desktop::openControllers();
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
- SDL_Window* w = SDL_CreateWindow("AI1 Emu v" AI1EMU_VERSION " - UI preview", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
+#ifdef __linux__
+ const char* title = "AI1 Emu v" AI1EMU_VERSION " - Linux preview";
+#else
+ const char* title = "AI1 Emu v" AI1EMU_VERSION " - UI preview";
+#endif
+ bool capture = argc > 1 && std::string(argv[1]) == "--capture";
+ bool fullscreenArg = false;
+ for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--fullscreen") fullscreenArg = true;
+ const auto root = retroverseRoot();
+ // Desktop window choices (fullscreen) are remembered in the data folder and passed to games.
+ if (!capture) setenv("AI1EMU_DESKTOP_FILE", (root + "desktop.txt").c_str(), 1);
+ SDL_Window* w = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
+ if (!capture) { desktop::prepareWindow(w); if (fullscreenArg) desktop::setFullscreen(w, true, true); }
+ desktop::CursorAutoHide cursor;
  SDL_Renderer* r = SDL_CreateRenderer(w, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
  if (!r) r = SDL_CreateRenderer(w, -1, SDL_RENDERER_SOFTWARE);
  if (!r) { SDL_Log("%s", SDL_GetError()); return 2; }
  SDL_RenderSetLogicalSize(r, 1280, 720);
  fs::create_directories("screenshots");
- bool capture = argc > 1 && std::string(argv[1]) == "--capture";
- const auto root = retroverseRoot();
+ // The screenshot tour shows controller labels unless AI1EMU_CAPTURE_KEYS is set.
+ ui::keyboardHints = !capture || std::getenv("AI1EMU_CAPTURE_KEYS");
  std::vector<std::string> games = scanLibrary(root);
  // Artwork-only catalogue entries stand in for games when no files are present.
  if (games.empty() && fs::exists(root + "artwork-cache"))
   for (const auto& entry : fs::directory_iterator(root + "artwork-cache"))
    if (entry.path().extension() == ".png") games.push_back(root + "roms/" + entry.path().stem().string() + ".gba");
 
- previewKeyboard = [](const std::string& guide, const std::string&, std::string& out) {
+ // Typing: a real text box, except in the screenshot tour, which fills in sample text.
+ static std::function<bool(const std::string&, const std::string&, std::string&)> typeText;
+ if (capture) previewKeyboard = [](const std::string& guide, const std::string&, std::string& out) {
   if (guide.find("Search") != std::string::npos) out = "pokemon";
   else if (guide.find("name") != std::string::npos) out = "Infinite money";
   else out = "82025BC4 423F";
   return true;
  };
+ else previewKeyboard = [](const std::string& guide, const std::string& initial, std::string& out) { return typeText && typeText(guide, initial, out); };
 
  {
   LibraryUI ui(r);
@@ -124,6 +156,24 @@ int main(int argc, char** argv) {
   auto showFrame = [&](int seed) { frame = fakeFrame(seed); SDL_UpdateTexture(gameTexture, nullptr, frame.data(), 240 * 4); if (session) session->captureFrame(frame.data(), 240, 160, 240 * 4, 1); };
   std::vector<char> fakeState(64 * 1024, 7);
   auto startGame = [&](const std::string& path, bool resume) {
+#ifdef __linux__
+   if (!capture) {
+    auto platform = detectPlatform(path);
+    auto runner = runnerFor(platform);
+    if (runner.empty()) { ui.toast("This console's emulator is not in the Linux build yet."); return; }
+    SDL_HideWindow(w);
+    if (!runRunner(runner, {path, root, std::to_string(int(platform)), resume ? "resume" : "play", ui.coverFor(path)})) ui.toast("Could not start this console's emulator.");
+    SDL_ShowWindow(w);
+    SDL_RaiseWindow(w);
+    SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    ui.reloadData();
+    ui.select(path);
+    std::string line;
+    { std::ifstream errors(root + "launch-error.txt"); if (errors && std::getline(errors, line) && !line.empty()) ui.toast(line); }
+    std::remove((root + "launch-error.txt").c_str());
+    return;
+   }
+#endif
    CoreHooks hooks;
    hooks.serializeSize = [&] { return fakeState.size(); };
    hooks.serialize = [&](void* d, size_t n) { std::memcpy(d, fakeState.data(), std::min(n, fakeState.size())); return true; };
@@ -150,6 +200,13 @@ int main(int argc, char** argv) {
     else { drawGame(); session->drawOverlay(); }
    } else ui.draw(false);
   };
+  typeText = [&](const std::string& guide, const std::string& initial, std::string& out) {
+   return desktop::textEntry(session ? session->painter() : ui.paint, render, guide, initial, out);
+  };
+#ifdef AI1EMU_DESKTOP_NETWORK
+  // Missing box art downloads in the background once the library has been up a second.
+  CoverFetcher covers;
+#endif
   bool running = true;
   int phase = 0;
   unsigned at = 0;
@@ -161,7 +218,7 @@ int main(int argc, char** argv) {
    SDL_Event e;
    while (SDL_PollEvent(&e)) {
     if (e.type == SDL_QUIT) running = false;
-    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) openControllers();
+    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) desktop::openControllers();
     if (!session) {
      auto cmd = ui.handlePointer(e);
      if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
@@ -170,9 +227,21 @@ int main(int argc, char** argv) {
     } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.x > 1160 && e.button.y < 120) {
      session->update(0, 0, true);
     }
+    cursor.event(e);
+    if (!capture && e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F11 && !e.key.repeat) desktop::setFullscreen(w, !desktop::isFullscreen(w), true);
+    // Drag a folder (or a game inside one) onto the window to add it as a game folder; F5 rescans.
+    if (!capture && !session && e.type == SDL_DROPFILE && e.drop.file) {
+     std::string dropped = e.drop.file; SDL_free(e.drop.file);
+     std::error_code ec; std::string folder = std::filesystem::is_directory(dropped, ec) ? dropped : std::filesystem::path(dropped).parent_path().string();
+     if (addGameFolder(root, folder)) { size_t before = ui.all.size(); ui.setGames(scanLibrary(root)); ui.toast("Added game folder: " + std::to_string(ui.all.size() > before ? ui.all.size() - before : 0) + " new games"); }
+     else ui.toast("That folder is already in your library");
+    }
+    if (!capture && !session && e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F5 && !e.key.repeat) { ui.setGames(scanLibrary(root)); ui.toast("Library rescanned: " + std::to_string(ui.all.size()) + " games"); }
     if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F12) { render(); screenshot(r, "screenshots/manual-" + std::to_string(SDL_GetTicks()) + ".bmp"); }
    }
-   uint32_t held = keyboardPad() | (capture ? 0u : controllerPad()) | (capture && phase >= 17 ? uint32_t(pad::RStick) : 0u), down = held & ~lastPad;
+   if (!capture && keyboardPad()) ui::keyboardHints = true;
+   cursor.tick(w);
+   uint32_t held = keyboardPad() | (capture ? 0u : desktop::controllerBits()) | (capture && phase >= 17 ? uint32_t(pad::RStick) : 0u), down = held & ~lastPad;
    lastPad = held;
    ui.padHeld = held;
    if (session) {
@@ -184,6 +253,12 @@ int main(int argc, char** argv) {
     if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
     if (cmd.type == LibraryUI::Command::Update) ui.updateStatus = "Updates are installed from Settings on your Switch.";
    }
+#ifdef AI1EMU_DESKTOP_NETWORK
+   if (!capture && !session && frameNo >= 60) {
+    if (!covers.offline()) for (auto& job : ui.missingCovers(4)) covers.add({job.first, job.second});
+    for (auto& done : covers.takeFinished()) ui.coverArrived(done);
+   }
+#endif
    if (capture) {
     // Scripted tour of every v0.5 screen; each capture is a real SDL2 frame.
     auto after = [&](unsigned n) { return frameNo >= at + n; };
@@ -216,10 +291,11 @@ int main(int argc, char** argv) {
    ++frameNo;
    if (capture && frameNo > 3000) running = false;
   }
+  typeText = nullptr;
   if (session) session->finish(false);
   SDL_DestroyTexture(gameTexture);
  }
- for (auto* c : controllers) SDL_GameControllerClose(c);
+ desktop::closeControllers();
  SDL_DestroyRenderer(r);
  SDL_DestroyWindow(w);
  SDL_Quit();

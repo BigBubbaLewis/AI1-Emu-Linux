@@ -3,6 +3,8 @@
 #include "safe_file.h"
 #include "platform_library.h"
 #include <algorithm>
+#include <ctime>
+#include <iterator>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -36,7 +38,11 @@ void readGameplay(const std::map<std::string, std::string>& kv, GameplaySettings
  g.ffToggle = toInt(kv, "ff_toggle", g.ffToggle, 0, 1) != 0;
  g.rewind = toInt(kv, "rewind", g.rewind, 0, 1) != 0;
  g.screen = toInt(kv, "screen", g.screen, 0, 2);
+ #ifdef RETROVERSE_WINDOWS_PREVIEW
+ g.look = toInt(kv, "look", g.look, 0, 4);
+#else
  g.look = toInt(kv, "look", g.look, 0, 3);
+#endif
  g.muteFastForward = toInt(kv, "mute_ff", g.muteFastForward, 0, 1) != 0;
  g.volume = toInt(kv, "volume", g.volume, 0, 3);
  g.boost = toInt(kv, "boost", g.boost, 0, 1) != 0;
@@ -87,6 +93,30 @@ GameplaySettings loadGameplay(const std::string& root, const std::string& prefix
 bool saveGameOverrides(const std::string& prefix, const GameplaySettings& g) { return writeAtomic(prefix + ".options", writeGameplay(g)); }
 void clearGameOverrides(const std::string& prefix) { std::remove((prefix + ".options").c_str()); }
 
+void backupSave(const std::string& prefix) {
+ namespace fs = std::filesystem;
+ std::error_code ec;
+ std::string data;
+ { std::ifstream f(prefix + ".sav", std::ios::binary); if (!f) return; data.assign(std::istreambuf_iterator<char>(f), {}); }
+ if (data.empty()) return;
+ const std::string dir = prefix + ".backups";
+ fs::create_directories(dir, ec);
+ std::vector<fs::path> list;
+ for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) if (it->path().extension() == ".sav") list.push_back(it->path());
+ std::sort(list.begin(), list.end());
+ if (!list.empty()) {
+  std::ifstream last(list.back(), std::ios::binary);
+  std::string previous((std::istreambuf_iterator<char>(last)), {});
+  if (previous == data) return;
+ }
+ char name[40];
+ std::time_t now = std::time(nullptr);
+ std::strftime(name, sizeof name, "%Y-%m-%d_%H%M%S.sav", std::localtime(&now));
+ if (!writeAtomic(dir + "/" + name, data)) return;
+ list.push_back(dir + "/" + name);
+ while (list.size() > 10) { fs::remove(list.front(), ec); list.erase(list.begin()); }
+}
+
 ui::Theme resolveTheme(const AppSettings& s) {
  ui::Theme t = ui::presetTheme(s.theme == "custom" ? "white" : s.theme);
  if (s.theme == "custom") { t.id = "custom"; t.name = "My theme"; }
@@ -98,12 +128,39 @@ ui::Theme resolveTheme(const AppSettings& s) {
 bool saveCustomTheme(const std::string& root, const AppSettings& s) {
  ui::Theme base = ui::presetTheme(s.theme == "custom" ? "white" : s.theme);
  std::ostringstream o;
- o << "base=" << base.id << "\naccent=" << s.accent << "\nfont=" << s.font << "\ncorners=" << s.corners << "\nwallpaper=" << s.wallpaper << "\n";
+ o << "name=My theme\nbase=" << base.id << "\naccent=" << s.accent << "\nfont=" << s.font << "\ncorners=" << s.corners << "\nwallpaper=" << s.wallpaper << "\n";
  return writeAtomic(root + "themes/my-theme.theme", o.str());
 }
 
-bool loadCustomTheme(const std::string& root, AppSettings& s) {
- auto kv = readKeyValues(root + "themes/my-theme.theme");
+bool loadCustomTheme(const std::string& root, AppSettings& s) { return loadThemeFile(root + "themes/my-theme.theme", s); }
+
+std::vector<std::string> themeFiles(const std::string& root) {
+ // Drawn every frame: rescan the folder at most every two seconds.
+ static std::string cachedRoot;
+ static std::vector<std::string> cached;
+ static Uint32 cachedAt = 0;
+ if (cachedRoot == root && SDL_GetTicks() - cachedAt < 2000) return cached;
+ std::vector<std::string> out;
+ std::error_code ec;
+ std::string mine = root + "themes/my-theme.theme";
+ if (std::filesystem::exists(mine, ec)) out.push_back(mine);
+ std::vector<std::string> shared;
+ for (std::filesystem::directory_iterator it(root + "themes", ec), end; !ec && it != end; it.increment(ec))
+  if (it->path().extension() == ".theme" && it->path().filename() != "my-theme.theme") shared.push_back(it->path().string());
+ std::sort(shared.begin(), shared.end());
+ for (auto& f : shared) if (out.size() < 4) out.push_back(f);
+ cachedRoot = root; cached = out; cachedAt = SDL_GetTicks();
+ return out;
+}
+
+std::string themeFileName(const std::string& path) {
+ auto kv = readKeyValues(path);
+ if (kv.count("name") && !kv["name"].empty()) return kv["name"].substr(0, 24);
+ return std::filesystem::path(path).stem().string().substr(0, 24);
+}
+
+bool loadThemeFile(const std::string& path, AppSettings& s) {
+ auto kv = readKeyValues(path);
  if (kv.empty()) return false;
  s.theme = kv.count("base") ? kv["base"] : "white";
  s.accent = kv.count("accent") ? kv["accent"] : "";

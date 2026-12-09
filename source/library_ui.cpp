@@ -540,13 +540,13 @@ void LibraryUI::adjustSetting(int d) {
   case 8: g.dsThreaded = !g.dsThreaded; break;
   }
  } else if (section == SecThemes) {
-  bool custom = fs::exists(root + "themes/my-theme.theme");
-  int cards = int(ui::presetThemes().size()) + (custom ? 1 : 0);
+  auto files = themeFiles(root);
+  int cards = int(ui::presetThemes().size()) + int(files.size());
   switch (settingRow) {
   case 0:
    themeCard = cycle(themeCard, cards);
    if (themeCard < int(ui::presetThemes().size())) { settings.theme = ui::presetThemes()[themeCard].id; settings.accent.clear(); }
-   else loadCustomTheme(root, settings);
+   else loadThemeFile(files[size_t(themeCard) - ui::presetThemes().size()], settings);
    break;
   case 1: {
    int i = int(std::find(accentChoices.begin(), accentChoices.end(), settings.accent) - accentChoices.begin());
@@ -717,7 +717,8 @@ void LibraryUI::drawFooter(const std::vector<std::pair<std::string, std::string>
   int lw = p.measure(hints[i].second, 16, ui::Bold);
   x -= lw;
   p.text(hints[i].second, x, 678, 16, t.text, ui::Bold);
-  int bw = hints[i].first.size() > 1 ? std::max(30, p.measure(hints[i].first, 14, ui::Heavy) + 16) : 30;
+  const std::string key = ui::keyLabel(hints[i].first);
+  int bw = key.size() > 1 ? std::max(30, p.measure(key, 14, ui::Heavy) + 16) : 30;
   x -= bw + 9;
   bool primary = i == 0 && hints[i].first == "A";
   p.button(hints[i].first, x, 688, primary ? t.acc : t.btn, primary ? t.accText : t.btnText);
@@ -1183,15 +1184,16 @@ void LibraryUI::drawThemes(int x, int y, int w, int h) {
  (void)h;
  p.text("Themes", x, y + 2, 26, t.text, ui::Heavy, w);
  p.text("Changes show straight away.", x, y + 40, 15, t.muted, ui::Medium, w);
- bool custom = fs::exists(root + "themes/my-theme.theme");
+ auto files = themeFiles(root);
+ bool custom = !files.empty();
  auto& presets = ui::presetThemes();
- int cards = int(presets.size()) + (custom ? 1 : 0), gap = 12, cw = (w - gap * (cards - 1)) / cards, cy = y + 78, ch = 118;
+ int cards = int(presets.size()) + int(files.size()), gap = 12, cw = (w - gap * (cards - 1)) / cards, cy = y + 78, ch = 118;
  bool rowSel = sectionFocus && settingRow == 0;
  for (int i = 0; i < cards; ++i) {
   int cx = x + i * (cw + gap);
   ui::Theme th = i < int(presets.size()) ? presets[size_t(i)] : resolveTheme(settings);
   bool current = i < int(presets.size()) ? settings.theme == th.id && (settings.accent.empty() || !custom) : false;
-  if (i == int(presets.size())) { AppSettings tmp = settings; loadCustomTheme(root, tmp); th = resolveTheme(tmp); th.name = "My theme"; }
+  if (i >= int(presets.size())) { const auto& file = files[size_t(i) - presets.size()]; AppSettings tmp = settings; loadThemeFile(file, tmp); th = resolveTheme(tmp); th.name = themeFileName(file); }
   bool focus = rowSel && themeCard == i;
   int rr = p.radius(12);
   if (focus) p.cursor(cx, cy, cw, ch, rr, t.bg); else p.shadow(cx, cy, cw, ch, rr, 1);
@@ -1316,9 +1318,10 @@ void LibraryUI::drawControls(int x, int y, int w, int h) {
   p.text(heading, rx + 22, ly, 16, t.muted, ui::Bold, rw - 44);
   ly += 32;
   for (int i = 0; i < n; ++i) {
-   int kw = std::max(40, p.measure(rows[i].keys, 13, ui::Heavy) + 20);
+   const std::string keys = ui::keyLabel(rows[i].keys);
+   int kw = std::max(40, p.measure(keys, 13, ui::Heavy) + 20);
    p.round(rx + 22, ly, kw, 28, 14, t.btn);
-   p.text(rows[i].keys, rx + 22, ly + 7, 13, t.btnText, ui::Heavy, kw, ui::AlignCenter);
+   p.text(keys, rx + 22, ly + 7, 13, t.btnText, ui::Heavy, kw, ui::AlignCenter);
    p.text(rows[i].label, rx + 22 + kw + 12, ly + 5, 15, t.text, ui::Bold, rw - kw - 60);
    ly += 36;
   }
@@ -1563,12 +1566,40 @@ void LibraryUI::drawAbout(int x, int y, int w, int h) {
   p.text(core, cx, cy + 6, 13, t.text, ui::Bold, cw, ui::AlignCenter);
   cx += cw + 8;
  }
- p.paragraph("Plays offline at normal clock speeds. Battery saves happen automatically, and your place is saved when you quit from the game menu.", x + 24, cy + 52, 15, t.muted, lw - 48, 23, 5);
+ p.paragraph("Plays offline at normal clock speeds. Battery saves happen automatically, and your place is saved when you quit from the game menu.", x + 24, cy + 48, 15, t.muted, lw - 48, 23, 3);
+ // Play time by console, from the play history.
+ {
+  std::map<int, long long> perConsole;
+  long long all = 0;
+  for (auto& entry : history) if (entry.second.seconds > 0) { perConsole[int(detectPlatform(entry.first))] += entry.second.seconds; all += entry.second.seconds; }
+  std::vector<std::pair<long long, int>> rows;
+  for (auto& c : perConsole) rows.push_back({c.second, c.first});
+  std::sort(rows.rbegin(), rows.rend());
+  int py = cy + 48 + 3 * 23 + 18;
+  p.text("Play time", x + 24, py, 17, t.text, ui::Heavy, 200);
+  std::string total = all ? formatPlaytime(all) + " in total" : "Nothing played yet";
+  int tw = p.measure(total, 14, ui::Bold);
+  p.text(total, x + lw - 24 - tw, py + 3, 14, t.muted, ui::Bold);
+  py += 32;
+  for (auto& row : rows) {
+   if (py + 24 > y + h - 84) break;
+   const auto& info = platformInfo(Platform(row.second));
+   p.text(row.second < 0 ? "Other" : info.name, x + 24, py, 14, t.text, ui::Bold, lw - 150);
+   std::string time = formatPlaytime(row.first, true);
+   int w2 = p.measure(time, 14, ui::Bold);
+   p.text(time, x + lw - 24 - w2, py, 14, t.muted, ui::Bold);
+   py += 24;
+  }
+ }
  p.paragraph("Fonts: M PLUS Rounded 1c, Rubik, Nunito and Geist Mono (SIL OFL). stb libraries: MIT or public domain.", x + 24, y + h - 70, 12, t.muted, lw - 48, 18, 3);
  int sx = x + lw + 18, sw = w - lw - 18;
  p.shadow(sx, y, sw, h, rr, 1);
  p.round(sx, y, sw, h, rr, t.surf);
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+ p.text("Your data folder", sx + 24, y + 20, 22, t.text, ui::Heavy, 300);
+#else
  p.text("Your SD card", sx + 24, y + 20, 22, t.text, ui::Heavy, 300);
+#endif
  if (storageState == 0 && !storageThread) { storageState = 1; storageThread = SDL_CreateThread(storageWorker, "ai1-storage", this); if (!storageThread) storageState = 2; }
  if (storageState == 2 && storageThread) { SDL_WaitThread(storageThread, nullptr); storageThread = nullptr; }
  std::vector<StorageItem> items;
@@ -1593,5 +1624,13 @@ void LibraryUI::drawAbout(int x, int y, int w, int h) {
    else if (bw >= 56 && bh >= 26) p.text(bytesLabel(item.bytes), bx + 8, by + 6, 12, ink, ui::Medium, bw - 12);
   }
  }
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+ {
+  size_t extra = extraGameFolders(root).size();
+  std::string more = "Drag a game folder onto this window to add it (F5 rescans)";
+  if (extra) more = std::to_string(extra) + (extra == 1 ? " extra game folder" : " extra game folders") + " in game-folders.txt. Drag another onto this window to add it";
+  p.text(more, sx + 24, y + h - 54, 12, t.muted, ui::Medium, sw - 48);
+ }
+#endif
  p.text("Measured once per session in " + storageRoot, sx + 24, y + h - 34, 12, t.muted, ui::Medium, sw - 48);
 }

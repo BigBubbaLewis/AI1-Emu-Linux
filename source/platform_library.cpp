@@ -104,10 +104,33 @@ const char* thumbnailRepository(Platform p){
  default:return nullptr;
  }
 }
+// Desktop: extra game folders (other drives, shared folders), one path per line in
+// <root>game-folders.txt. Lines starting with # are ignored. Missing folders are skipped.
+std::vector<std::string> extraGameFolders(const std::string& root){
+ std::vector<std::string> out;std::ifstream in(root+"game-folders.txt");std::string line;
+ while(std::getline(in,line)){
+  while(!line.empty()&&(line.back()=='\r'||line.back()==' '||line.back()=='\t'))line.pop_back();
+  size_t start=line.find_first_not_of(" \t");if(start==std::string::npos||line[start]=='#')continue;line.erase(0,start);
+  if(std::find(out.begin(),out.end(),line)==out.end())out.push_back(line);
+ }
+ return out;
+}
+bool addGameFolder(const std::string& root,const std::string& folder){
+ std::error_code ec;if(folder.empty()||!fs::is_directory(folder,ec))return false;
+ auto clean=fs::path(folder).lexically_normal().string();while(clean.size()>1&&(clean.back()=='/'||clean.back()=='\\'))clean.pop_back();
+ auto inside=fs::relative(clean,root+"roms",ec).generic_string();if(!ec&&!inside.empty()&&inside.rfind("..",0)!=0)return false;
+ for(auto& known:extraGameFolders(root))if(known==clean)return false;
+ std::ofstream out(root+"game-folders.txt",std::ios::app);out<<clean<<"\n";return bool(out);
+}
 std::vector<std::string> scanLibrary(const std::string& root){
  std::vector<std::string> all;std::error_code error;fs::recursive_directory_iterator it(root+"roms",fs::directory_options::skip_permission_denied,error),end;
  for(;!error&&it!=end;it.increment(error))if(it->is_regular_file(error)&&detectPlatform(it->path().string())!=Platform::Unknown)all.push_back(it->path().string());
-#ifndef RETROVERSE_WINDOWS_PREVIEW
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+ for(auto& folder:extraGameFolders(root)){
+  error.clear();fs::recursive_directory_iterator extra(folder,fs::directory_options::skip_permission_denied,error);
+  for(;!error&&extra!=end;extra.increment(error))if(extra->is_regular_file(error)&&detectPlatform(extra->path().string())!=Platform::Unknown)all.push_back(extra->path().string());
+ }
+#else
  for(auto& folder:dekoponRomFolders("sdmc:/switch/dekopon/")){
   error.clear();fs::recursive_directory_iterator extra(folder,fs::directory_options::skip_permission_denied,error);
   for(;!error&&extra!=end;extra.increment(error))if(extra->is_regular_file(error)&&detectPlatform(extra->path().string())==Platform::N3DS)all.push_back(extra->path().string());

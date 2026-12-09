@@ -3,6 +3,15 @@
 // original clock back when it is turned off or the game closes. Off by default.
 // Uses clkrst (firmware 8.0+) or pcv (older firmware), the same services sys-clk uses.
 #pragma once
+#ifndef __SWITCH__
+// Desktop builds leave the CPU clock to the operating system.
+class CpuBoost {
+public:
+ void set(bool) {}
+ void keep() {}
+ bool on() const { return false; }
+};
+#else
 #include <switch.h>
 #include <SDL.h>
 
@@ -68,3 +77,4 @@ private:
   return useClkrst ? R_SUCCEEDED(clkrstSetClockRate(&session, hz)) : R_SUCCEEDED(pcvSetClockRate(PcvModule_CpuBus, hz));
  }
 };
+#endif

@@ -9,6 +9,10 @@ const std::vector<PlatformInfo>& platforms();
 const PlatformInfo& platformInfo(Platform platform);
 Platform detectPlatform(const std::string& path);
 std::vector<std::string> scanLibrary(const std::string& root);
+// Desktop: extra game folders listed in <root>game-folders.txt (scanned with roms/).
+std::vector<std::string> extraGameFolders(const std::string& root);
+// Adds a folder to game-folders.txt. False when it is not a folder, is already listed or is inside roms/.
+bool addGameFolder(const std::string& root, const std::string& folder);
 // Dekopon's ROM folders (default roms/ plus roms_dir/roms_dir_2 from its config.ini).
 std::vector<std::string> dekoponRomFolders(const std::string& dekoponRoot);
 // True when two game files are copies of each other. Files above fullCompareLimit are

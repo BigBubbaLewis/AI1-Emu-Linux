@@ -17,7 +17,7 @@ struct GameplaySettings {
  bool ffToggle = false; // false: hold the button, true: press to toggle
  bool rewind = true;
  int screen = 0;       // 0 fit, 1 pixel perfect, 2 stretch
- int look = 0;         // 0 sharp, 1 smooth, 2 LCD grid, 3 CRT lines
+ int look = 0;         // 0 sharp, 1 smooth, 2 LCD grid, 3 CRT lines, 4 crisp (desktop: even sharp pixels)
  bool muteFastForward = true;
  int volume = 3;       // 0 mute, 1 50%, 2 75%, 3 100%
  bool boost = false;   // raise the CPU clock while playing (more heat and battery use)
@@ -45,12 +45,20 @@ bool hasGameOverrides(const std::string& prefix);
 GameplaySettings loadGameplay(const std::string& root, const std::string& prefix);
 bool saveGameOverrides(const std::string& prefix, const GameplaySettings& g);
 void clearGameOverrides(const std::string& prefix);
+// Keeps up to 10 dated copies of a game's battery save in <prefix>.backups/
+// (e.g. 2026-12-07_154500.sav); skipped when the save has not changed. Called when a game closes.
+void backupSave(const std::string& prefix);
 
 // Resolved theme for the current settings (preset + custom accent).
 ui::Theme resolveTheme(const AppSettings& s);
 // "Save my theme": writes themes/my-theme.theme and makes it selectable.
 bool saveCustomTheme(const std::string& root, const AppSettings& s);
 bool loadCustomTheme(const std::string& root, AppSettings& s);
+// Shared themes: every *.theme file in themes/ ("My theme" first, at most 4). A theme
+// file is shared by copying it into someone else's themes folder.
+std::vector<std::string> themeFiles(const std::string& root);
+bool loadThemeFile(const std::string& path, AppSettings& s);
+std::string themeFileName(const std::string& path); // its name= line, or the file name
 std::string wallpaperPath(const std::string& root); // without extension
 
 // ------------------------------------------------------------------ library data

@@ -349,7 +349,30 @@ void Painter::gradient(int x, int y, int w, int h, SDL_Color top, SDL_Color bott
  SDL_RenderGeometry(r, nullptr, v, 4, idx, 6);
 }
 
-int Painter::button(const std::string& label, int x, int cy, SDL_Color fillColor, SDL_Color ink) {
+bool keyboardHints = false;
+
+std::string keyLabel(const std::string& padLabel) {
+ if (!keyboardHints) return padLabel;
+ if (padLabel == "+ -") return "Tab";
+ if (padLabel == "Touch") return "Click";
+ static const std::pair<const char*, const char*> keys[] = {
+  {"A", "Enter"}, {"B", "Esc"}, {"L", "Q"}, {"R", "E"}, {"ZL", "1"}, {"ZR", "2"}, {"+", "="}, {"L3", "3"}, {"R3", "4"}};
+ std::string out, word;
+ auto flush = [&] {
+  if (word.empty()) return;
+  std::string mapped = word;
+  for (auto& k : keys) if (word == k.first) { mapped = k.second; break; }
+  if (!out.empty()) out += ' ';
+  out += mapped;
+  word.clear();
+ };
+ for (char c : padLabel) { if (c == ' ') flush(); else word += c; }
+ flush();
+ return out;
+}
+
+int Painter::button(const std::string& padLabel, int x, int cy, SDL_Color fillColor, SDL_Color ink) {
+ const std::string label = keyLabel(padLabel);
  int w = label.size() > 1 ? std::max(30, measure(label, 14, Heavy) + 16) : 30;
  round(x, cy - 15, w, 30, 15, fillColor);
  text(label, x, cy - 9, 14, ink, Heavy, w, AlignCenter);
