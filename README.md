@@ -130,7 +130,7 @@ A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis
 bash scripts/build-linux-desktop.sh
 ```
 
-It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. Games go in `~/.local/share/ai1emu/data/roms/<console>/`, where saves and settings are kept too. In a game, Tab (or = and − together) opens the menu.
+It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. The 0.5.17 package is published as a preview pre-release (not a stable release) in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview); it needs glibc 2.38 or newer and libcurl. Games go in `~/.local/share/ai1emu/data/roms/<console>/`, where saves and settings are kept too. In a game, Tab (or = and − together) opens the menu.
 
 Desktop additions in the Linux build:
 
@@ -146,7 +146,7 @@ Desktop additions in the Linux build:
 
 Testing of the 0.5.17 package (built on Ubuntu 24.04 under WSL2; needs glibc 2.38 or newer), under WSLg only: the library's capture tour, each emulator running 180 frames of a small hand-written test program with the expected picture and audio samples reaching an open audio device, a host test of extra game folders, and captures of the Crisp look and the performance overlay. Owner report (2026-12-07, WSLg): opening a test program from the library, opening the in-game menu and choosing Save and quit returned to the library, and Pokémon Emerald stuttered before the pacing changes; after them, Emerald "sounds way better" (same day, WSLg).
 
-Pokémon Emerald timing, measured with the runner's built-in statistics (`AI1EMU_TEST_FRAMES=1800`, 30 seconds from boot without input, WSLg on Windows 11, X11 video, OpenGL renderer, 60 Hz display, default settings): before the changes, 64 frames arrived more than 25 ms after the previous one and the audio queue was cleared 39 times (each an audible skip). After them, in the better of two runs, 11 late frames and no audio clears, 16.8 ms average frame gap. The other run had one 6.7-second freeze while the WSLg audio server stopped accepting sound, then 16 late frames. These are single runs on one PC under WSLg, not a benchmark. Controllers, audible sound quality and longer play sessions have not been checked, the package has not been tested on a physical Linux PC, and it is not published as a download.
+Pokémon Emerald timing, measured with the runner's built-in statistics (`AI1EMU_TEST_FRAMES=1800`, 30 seconds from boot without input, WSLg on Windows 11, X11 video, OpenGL renderer, 60 Hz display, default settings): before the changes, 64 frames arrived more than 25 ms after the previous one and the audio queue was cleared 39 times (each an audible skip). After them, in the better of two runs, 11 late frames and no audio clears, 16.8 ms average frame gap. The other run had one 6.7-second freeze while the WSLg audio server stopped accepting sound, then 16 late frames. These are single runs on one PC under WSLg, not a benchmark. Controllers and longer play sessions have not been checked, and the package has not been tested on a physical Linux PC.
 
 Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKING.md). Standardized hardware measurements have not been published yet. Reports identify the build, device, settings and measurement method.
 
