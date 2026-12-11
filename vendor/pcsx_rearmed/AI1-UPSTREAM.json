@@ -1,0 +1,7 @@
+{
+  "repo": "libretro/pcsx_rearmed",
+  "commit": "739260736b4d6ab22921ffd2391762476199c434",
+  "branch": "master",
+  "license": "GPL-2.0",
+  "note": "frontend/libpicofe submodule not included: the libretro build does not use it"
+}

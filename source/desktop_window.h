@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include "third_party/stb_image.h"
 
 namespace desktop {
 
@@ -41,9 +42,23 @@ inline void setFullscreen(SDL_Window* w, bool on, bool remember) {
  if (remember && !settingsFile().empty()) { std::ofstream f(settingsFile()); f << "fullscreen=" << (on ? 1 : 0) << "\n"; }
 }
 
-// Window setup for a desktop window: resizable, and fullscreen if that was chosen.
+// The AI1 Emu logo as the window's icon (title bar, taskbar, Alt-Tab). The library and the
+// emulator programs both run with romfs/ in their working folder on Windows and Linux.
+inline void setWindowIcon(SDL_Window* w) {
+ int iw = 0, ih = 0, channels = 0;
+ unsigned char* pixels = stbi_load("romfs/app-icon.png", &iw, &ih, &channels, 4);
+ if (!pixels) return;
+ if (SDL_Surface* icon = SDL_CreateRGBSurfaceWithFormatFrom(pixels, iw, ih, 32, iw * 4, SDL_PIXELFORMAT_RGBA32)) {
+  SDL_SetWindowIcon(w, icon);
+  SDL_FreeSurface(icon);
+ }
+ stbi_image_free(pixels);
+}
+
+// Window setup for a desktop window: logo, resizable, and fullscreen if that was chosen.
 inline void prepareWindow(SDL_Window* w) {
  if (!w) return;
+ setWindowIcon(w);
  SDL_SetWindowResizable(w, SDL_TRUE);
  if (savedFullscreen()) setFullscreen(w, true, false);
 }

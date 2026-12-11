@@ -31,6 +31,7 @@ struct SessionOptions {
  bool states = true, rewind = true, cheats = true, screenModes = true, looks = true;
  bool dualScreen = false, n64 = false;
  bool hotkeys = true; // stick-click fast forward / rewind (off for DS: sticks drive the touch cursor)
+ bool triggerButtons = false; // ZL/ZR are game buttons (PS1 L2/R2): quick save/load need Minus held, as on N64
  std::string statesNote, cheatsNote;
  int* dsLayout = nullptr; // DS screen layout, changed from the Display page
  std::function<void(bool)> setBoost; // runner-provided CPU clock switch (Switch only)

@@ -980,7 +980,9 @@ void LibraryUI::drawLibrary() {
    p.text(std::string("No ") + info.shortName + " games yet", gx, 312, 22, t.text, ui::Heavy, 828, ui::AlignCenter);
    p.text(std::string("Copy your game files to /switch/ai1emu/roms/") + info.slug + "/ on the SD card,", gx, 350, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
    p.text("then open AI1 Emu again.", gx, 374, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
-   std::string formats = pl == Platform::N3DS ? "3DS: decrypted .3ds, .cci, .cxi, or compressed .zcci / .zcxi. CIA files are not supported."
+   std::string formats = pl == Platform::PS1 ? "PS1: .cue with its .bin tracks, .chd in roms/ps1/, or .pbp. Optional BIOS (scph5501.bin) in system/ps1/."
+                       : pl == Platform::SegaCD ? "Sega CD: .cue with its .bin tracks, .iso, or .chd in roms/segacd/. Needs your own BIOS in system/segacd/ (bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin)."
+                       : pl == Platform::N3DS ? "3DS: decrypted .3ds, .cci, .cxi, or compressed .zcci / .zcxi. CIA files are not supported."
                        : pl == Platform::N64 ? "N64: .z64, .v64 or .n64" : pl == Platform::DS ? "DS: .nds" : pl == Platform::DSi ? "DSi: .dsi, or .nds in roms/dsi/" : "";
    if (!formats.empty()) p.text(formats, gx, 414, 15, t.muted, ui::Bold, 828, ui::AlignCenter);
   } else {
@@ -1557,7 +1559,7 @@ void LibraryUI::drawAbout(int x, int y, int w, int h) {
  p.text("AI1", x + 24, y + 41, 19, t.accText, ui::Heavy, 56, ui::AlignCenter);
  p.text("AI1 Emu", x + 96, y + 26, 24, t.text, ui::Heavy, lw - 110);
  p.text(std::string("Version ") + AI1EMU_VERSION, x + 96, y + 58, 15, t.muted, ui::Medium, lw - 110);
- const char* cores[] = {"mGBA", "FCEUmm", "Snes9x", "Genesis Plus GX", "melonDS", "Mupen64Plus-Next", "Dekopon (3DS)"};
+ const char* cores[] = {"mGBA", "FCEUmm", "Snes9x", "Genesis Plus GX", "melonDS", "Mupen64Plus-Next", "Dekopon (3DS)", "PCSX ReARMed"};
  int cx = x + 24, cy = y + 106;
  for (auto* core : cores) {
   int cw = p.measure(core, 13, ui::Bold) + 24;

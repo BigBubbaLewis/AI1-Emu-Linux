@@ -104,7 +104,7 @@ bool GameSession::update(uint32_t held, uint32_t down, bool cornerTap) {
  if (open) { handleMenu(down); return !quitRequested; }
 
  // Quick save / load: ZR / ZL (N64: hold Minus as well, because ZL is the Z trigger).
- bool quickAllowed = !opt.n64 || (held & pad::Minus);
+ bool quickAllowed = !(opt.n64 || opt.triggerButtons) || (held & pad::Minus);
  if (quickAllowed && (down & pad::ZR)) saveSlot(1);
  if (quickAllowed && (down & pad::ZL)) loadSlot(1);
 
@@ -840,7 +840,7 @@ void GameSession::drawPane(int x, int y, int w, int h) {
  }
  case Controls: {
   std::vector<std::pair<std::string, std::string>> rows = {{"+ -", "Press together to open this menu"}};
-  if (opt.n64) { rows.push_back({"- ZR", "Quick save to Slot 1"}); rows.push_back({"- ZL", "Quick load Slot 1"}); }
+  if (opt.n64 || opt.triggerButtons) { rows.push_back({"- ZR", "Quick save to Slot 1"}); rows.push_back({"- ZL", "Quick load Slot 1"}); }
   else { rows.push_back({"ZR", "Quick save to Slot 1"}); rows.push_back({"ZL", "Quick load Slot 1"}); }
   if (opt.hotkeys) { rows.push_back({"R3", settings.ffToggle ? "Fast forward on / off" : "Hold to fast forward"}); if (opt.rewind) rows.push_back({"L3", "Hold to rewind"}); }
   if (opt.dualScreen) { rows.push_back({"R stick", "Move the touch cursor"}); rows.push_back({"R3", "Touch the bottom screen"}); rows.push_back({"L3", "Change the screen layout"}); }

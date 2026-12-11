@@ -55,7 +55,7 @@ const Theme& presetTheme(const std::string& id) {
 const char* fontFamilyName(int f) { return f == FontRubik ? "Rubik" : f == FontNunito ? "Nunito" : "Rounded"; }
 
 SDL_Color consoleColor(int p) {
- static const Uint32 colors[] = {0x7B5CD6, 0x4C9A5E, 0x1FA5A0, 0xD9463B, 0x5B6EE1, 0x2F80D1, 0xE0663A, 0x2FB3C9, 0xE0517F, 0x8A8F99, 0xE9A23B, 0xB03A8C};
+ static const Uint32 colors[] = {0x7B5CD6, 0x4C9A5E, 0x1FA5A0, 0xD9463B, 0x5B6EE1, 0x2F80D1, 0xE0663A, 0x2FB3C9, 0xE0517F, 0x8A8F99, 0xE9A23B, 0xB03A8C, 0x4A6FB5, 0x6B7A99}; // ... 3DS, Sega CD, PS1
  if (p < 0 || p >= int(sizeof colors / sizeof colors[0])) return rgba(0x8A8F99);
  return rgba(colors[p]);
 }

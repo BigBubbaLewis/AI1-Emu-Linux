@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
   DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
   if (n && n < buf.size()) { buf.resize(n); SetCurrentDirectoryW(fs::path(buf).parent_path().c_str()); }
   std::error_code ec;
-  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
+  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
  }
 #endif
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;

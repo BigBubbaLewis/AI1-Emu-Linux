@@ -63,9 +63,13 @@ $(OUT)/genesis-core.a: vendor/genesis-plus-gx/genesis_plus_gx_libretro_libnx.a M
 	$(AR) d $@ adler32.o crc32.o inflate.o inftrees.o zutil.o
 $(OUT)/cores/genesis-plus-gx.elf: $(CORE_OBJECTS) $(OUT)/genesis-core.a | $(OUT)/cores
 	$(CXX) $(LDFLAGS) $^ $(CORE_LIBS) -o $@
+# PS1 (PCSX ReARMed, GPL-2.0). Its libnx build is one partially linked object that exports
+# no zlib functions (checked with nm), so it links beside devkitPro zlib.
+$(OUT)/cores/pcsx-rearmed.elf: $(CORE_OBJECTS) vendor/pcsx_rearmed/pcsx_rearmed_libretro_libnx.a | $(OUT)/cores
+	$(CXX) $(LDFLAGS) $^ $(CORE_LIBS) -o $@
 $(OUT)/cores/%.nacp: Makefile | $(OUT)/cores
 	nacptool --create "AI1 Emu - $*" "AI1 Emu" "$(APP_VERSION)" $@
-CORE_NROS := $(addprefix $(OUT)/cores/,melonds.nro fceumm.nro snes9x.nro genesis-plus-gx.nro)
+CORE_NROS := $(addprefix $(OUT)/cores/,melonds.nro fceumm.nro snes9x.nro genesis-plus-gx.nro pcsx-rearmed.nro)
 $(CORE_NROS): $(OUT)/cores/%.nro: $(OUT)/cores/%.elf $(OUT)/cores/%.nacp Makefile romfs/app-icon.jpg $(CORE_ROMFS)/.stamp
 	elf2nro $< $@ --nacp=$(OUT)/cores/$*.nacp --icon=romfs/app-icon.jpg --romfsdir=$(CORE_ROMFS)
 .PHONY: emulator-cores

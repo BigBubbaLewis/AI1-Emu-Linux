@@ -74,6 +74,11 @@ if need "$cores/genesis-plus-gx.a"; then
   # Its embedded zlib is left out so one zlib (the system's) is linked, as on Switch.
   archive "$cores/genesis-plus-gx-src" "$cores/genesis-plus-gx.a" adler32.o crc32.o inflate.o inftrees.o zutil.o
 fi
+if need "$cores/pcsx-rearmed.a"; then
+  echo "Building PCSX ReARMed"; copy_core pcsx_rearmed; rm -rf "$cores/pcsx_rearmed-src/obj" # every object here is archived
+  make -C "$cores/pcsx_rearmed-src" -f Makefile.libretro platform=unix STATIC_LINKING=1 HAVE_PHYSICAL_CDROM=0 -j"$jobs" >"$cores/pcsx-make.log"
+  archive "$cores/pcsx_rearmed-src/obj" "$cores/pcsx-rearmed.a" # its static build keeps the .so name on Linux
+fi
 
 # --- Frontend objects ---------------------------------------------------------
 cxx() { g++ -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
@@ -90,7 +95,7 @@ link() { g++ "$@" $sdl_libs -lz -static-libgcc -static-libstdc++; }
 
 # The library downloads box art over HTTPS with the system libcurl (libcurl.so.4).
 link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "${shared[@]}" -lcurl -o "$bin/ai1emu-library"
-for core in mgba fceumm snes9x genesis-plus-gx; do
+for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" -o "$bin/cores/$core"
 done
 
@@ -99,6 +104,7 @@ pkg="AI1-Emu-v$version-Linux-Preview-x86_64"
 # Staged on the Linux filesystem: the Windows drive is case-insensitive.
 stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$stage/cores"
 cp "$bin/ai1emu-library" "$stage/"
+cp resources/ai1emu.png "$stage/"
 cp "$bin"/cores/* "$stage/cores/"
 cp -r romfs "$stage/romfs"
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
@@ -107,6 +113,7 @@ cp vendor/mgba/LICENSE "$stage/licenses/mGBA-MPL-2.0.txt"
 cp vendor/fceumm/Copying "$stage/licenses/FCEUmm-GPL-2.0.txt"
 cp vendor/snes9x/LICENSE "$stage/licenses/Snes9x-LICENSE.txt"
 cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.txt"
+cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
 cat >"$stage/ai1emu" <<'EOF'
 #!/bin/sh
 # Starts AI1 Emu. Library, saves and settings live in
@@ -117,8 +124,15 @@ app="$(cd "$(dirname "$0")" && pwd)"
 if [ -e "$app/portable" ]; then home="$app/userdata"
 else home="${AI1EMU_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/ai1emu}"; fi
 mkdir -p "$home/data/roms" "$home/data/saves" "$home/data/artwork-cache" "$home/screenshots"
-for console in gba gb gbc nes snes genesis sms gg; do mkdir -p "$home/data/roms/$console"; done
+for console in gba gb gbc nes snes genesis sms gg segacd ps1; do mkdir -p "$home/data/roms/$console"; done
 ln -sfn "$app/romfs" "$home/romfs"
+# Windows carry the class "ai1emu", matched by a menu entry with the logo, so docks and
+# taskbars show the AI1 Emu icon. The entry is (re)written with this folder's paths.
+export SDL_VIDEO_X11_WMCLASS=ai1emu SDL_VIDEO_WAYLAND_WMCLASS=ai1emu
+if [ ! -e "$app/portable" ]; then
+  apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"; mkdir -p "$apps"
+  printf '[Desktop Entry]\nType=Application\nName=AI1 Emu\nComment=Retro game library and emulators\nExec="%s/ai1emu"\nIcon=%s/ai1emu.png\nTerminal=false\nCategories=Game;Emulator;\nStartupWMClass=ai1emu\n' "$app" "$app" >"$apps/ai1emu.desktop"
+fi
 cd "$home" && AI1EMU_PREVIEW_ROOT="$home/data" exec "$app/ai1emu-library" "$@"
 EOF
 chmod +x "$stage/ai1emu" "$stage/ai1emu-library" "$stage"/cores/*
@@ -133,7 +147,7 @@ Linux build yet. This is a preview: expect rough edges.
 Run:      ./ai1emu            (./ai1emu --fullscreen starts fullscreen; F11 toggles it)
 Portable: create an empty file named "portable" next to ai1emu to keep games, saves
           and settings in the "userdata" folder beside it (e.g. on a USB drive).
-Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg)
+Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg segacd ps1)
           Use your own legally obtained game files; none are included.
 Saves:    ~/.local/share/ai1emu/data/saves
 Keys:     arrows move, A or Enter = A, B or Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/ZR,

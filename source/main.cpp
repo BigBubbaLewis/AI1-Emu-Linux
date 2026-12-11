@@ -19,6 +19,7 @@
 #include "app_log.h"
 #include "sysclk_profile.h"
 #include "app_data.h"
+#include "audio_resample.h"
 #include <cstdio>
 #include <libretro.h>
 #include <algorithm>
@@ -68,8 +69,23 @@ static uint32_t padBits(uint64_t buttons) {
  return bits;
 }
 
+// mGBA follows the GBA's sound resolution, so some games change the sample rate after
+// starting (Pokemon Emerald: 32768 Hz to 65536 Hz). The device stays open at the first
+// rate and sound is converted to it; before, sound piled up and was cut several times a second.
+static AudioResampler rateConverter;
+static double rateRatio = 1;
+static unsigned audioRate = 0;
+
 static bool environment(unsigned cmd, void* data) {
  switch (cmd) {
+ case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+  auto* av = static_cast<const retro_system_av_info*>(data);
+  if (audioRate && av->timing.sample_rate > 1000) {
+   double ratio = double(audioRate) / av->timing.sample_rate;
+   if (std::fabs(ratio - rateRatio) > 1e-9) { appLog("Audio rate changed: core " + std::to_string(unsigned(av->timing.sample_rate + .5)) + " Hz, device " + std::to_string(audioRate) + " Hz"); rateRatio = ratio; }
+  }
+  return true;
+ }
  case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: pixel = *(unsigned*)data; return pixel == RETRO_PIXEL_FORMAT_RGB565 || pixel == RETRO_PIXEL_FORMAT_XRGB8888 || pixel == RETRO_PIXEL_FORMAT_0RGB1555;
  case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = systemDirectory.c_str(); return true;
  case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = coreSaveDirectory.c_str(); return true;
@@ -109,11 +125,13 @@ static size_t samples(const int16_t* data, size_t n) {
  float gain = session ? session->audioScale() : 1.f;
  if (audio && gain > 0) {
   if (SDL_GetQueuedAudioSize(audio) > 48000) SDL_ClearQueuedAudio(audio);
+  size_t frames = n;
+  const int16_t* block = rateConverter.process(data, n, rateRatio, frames);
   if (gain < .999f) {
-   audioScratch.assign(data, data + n * 2);
+   audioScratch.assign(block, block + frames * 2);
    for (auto& s : audioScratch) s = int16_t(s * gain);
-   SDL_QueueAudio(audio, audioScratch.data(), Uint32(n * 4));
-  } else SDL_QueueAudio(audio, data, Uint32(n * 4));
+   SDL_QueueAudio(audio, audioScratch.data(), Uint32(frames * 4));
+  } else SDL_QueueAudio(audio, block, Uint32(frames * 4));
  }
  return n;
 }
@@ -307,6 +325,9 @@ int main() {
    spec.samples = 1024;
    audio = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
    if (audio) SDL_PauseAudioDevice(audio, 0);
+   audioRate = audio ? unsigned(spec.freq) : 0;
+   rateRatio = 1;
+   rateConverter = AudioResampler{};
    CoreHooks hooks;
    hooks.serializeSize = [] { return retro_serialize_size(); };
    hooks.serialize = [](void* d, size_t s) { return retro_serialize(d, s); };

@@ -77,9 +77,11 @@ These systems have emulator integrations. Compatibility and speed depend on the 
 | Nintendo DS | melonDS | `.nds` | Owner-reported gameplay, game-specific audio/performance issues remain |
 | Nintendo DSi | melonDS | `.dsi`, DSi-only `.nds` | Experimental, own firmware/NAND required, states unsupported |
 | Nintendo 64 | Mupen64Plus-Next | `.z64`, `.v64`, `.n64` | Experimental, hardware performance unverified |
+| Sega CD / Mega-CD (Switch test build, PC previews) | Genesis Plus GX | `.cue` with its `.bin` tracks, `.iso`, `.chd` in `roms/segacd/` | New, unverified: own BIOS required in `system/segacd/` (`bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin`). Only the missing-BIOS message has been checked |
+| PlayStation (Switch test build, PC previews) | PCSX ReARMed | `.cue` with its `.bin` tracks, `.chd` in `roms/ps1/`, `.pbp` | New, unverified on Switch: runs without a BIOS (HLE); own `scph5501.bin` in `system/ps1/` improves compatibility. ZL/ZR are L2/R2, so quick save/load add Minus. Checked on Windows and Linux with a self-written test program only |
 | Nintendo 3DS (test build 0.5.2+) | Dekopon v3.0.0-RC1 (unmodified release) | decrypted `.3ds`, `.cci`, `.cxi`, `.zcci`, `.zcxi` | Experimental, owner-reported gameplay; uses Dekopon's own menu and returns to Homebrew Menu on quit. Games in `/switch/dekopon/roms/` are listed too |
 
-PS1 and PSP remain research topics. See [system documentation](docs/V0.3-SUPPORT.md), [N64 notes](docs/V0.3.3-N64.md) and [v0.4.0 validation](docs/V0.4.0-INTEGRATION.md) for firmware and integration details. Earlier version notes are historical records.
+PSP remains a research topic: it needs GPU rendering in the emulator runner, which only draws software frames today. PS2 is not planned for Switch. See [system documentation](docs/V0.3-SUPPORT.md), [N64 notes](docs/V0.3.3-N64.md) and [v0.4.0 validation](docs/V0.4.0-INTEGRATION.md) for firmware and integration details. Earlier version notes are historical records.
 
 ## Controls and saves
 
@@ -124,7 +126,7 @@ The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, an
 
 ### Linux preview
 
-A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. DS, DSi, N64 and 3DS are not in the Linux build yet. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
+A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. Sega CD and PlayStation discs also play in this build (see Systems). DS, DSi, N64 and 3DS are not in the Linux build yet. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
 
 ```sh
 bash scripts/build-linux-desktop.sh
@@ -160,9 +162,11 @@ It writes `build/windows-desktop/AI1-Emu-v<version>-Windows-Preview-x64.zip`: ex
 
 Testing of the 0.5.17 Windows package, on one Windows 11 PC (native, not WSL): each runner ran 180 frames of the test programs with the expected picture and audio reaching an open device; the library's 17-screen capture tour passed; launching Pokémon Emerald from the library with `--play` started the emulator and returned to the library. Emerald timing (same method as above, a copy named `Pokémon Emerald.gba`, Direct3D renderer, 60 Hz display): 16.8 ms average frame gap, 21 frames later than 25 ms, no audio clears, sound sent and played at the same rate. Single run, not a benchmark. Owner play, controllers and other Windows PCs have not been checked. The current Windows download is [0.5.17 Windows preview 2](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.2), a preview pre-release (not a stable release) in the AI1-Emu-Linux repository. It adds four fixes to the [first Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview): relative `--play` paths, closing promptly during a box-art download, the game-folders list, and a small memory leak. It was checked with the host tests and on Windows for those fixes, a box-art download and opening a game from the library.
 
-### Switch: Emerald audio
+### Switch: Emerald audio, PS1 and Sega CD (test build)
 
-The Switch runner has the same sample-rate problem: it opened its audio device at mGBA's first rate and ignored the change. Since this version it converts sound to the device's rate with the same converter as the desktop (`source/audio_resample.h`, host test `tests/audio_resample_test.cpp`). The Switch build has **not been compiled or tested** with this change: devkitPro's package servers refused automated downloads (HTTP 403), so the toolchain could not be installed here. The box-art downloader shared with the Switch app also changed (its curl request moved into a function so Windows can use WinHTTP; same settings), and is likewise untested on Switch.
+On Switch, GBA games run inside the main app (`source/main.cpp`) and other consoles in the emulator runner; both opened the audio device at the core's first sample rate and ignored later changes, so Emerald's switch to 65536 Hz made sound pile up and be cut. Both now convert sound to the device's rate (`source/audio_resample.h`, host test `tests/audio_resample_test.cpp`).
+
+The Switch app and all six emulator programs, including the new PCSX ReARMed (PS1) runner, compile with devkitA64 GCC 16.1.0, libnx and SDL2 2.28.5 (devkitPro installed with its official Windows installer, portlibs through its package manager). **None of this has been run on a Switch yet**: the Emerald fix, PS1 and Sega CD are compiled only. On Windows and Linux the PS1 runner played a self-written test program (correct picture, 44.1 kHz sound, 599 of 600 frames shown), and Sega CD returned its missing-BIOS message; no BIOS or commercial disc was used. Disc recognition (cue sheets with hidden track files, Sega CD and PS1 headers, CHD by folder) has a host test, `tests/disc_detect_test.cpp`. The emulator runner now redraws the last picture when a core reports an unchanged frame.
 
 Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKING.md). Standardized hardware measurements have not been published yet. Reports identify the build, device, settings and measurement method.
 

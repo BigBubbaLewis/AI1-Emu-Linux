@@ -22,7 +22,7 @@ inline bool parseUpdateManifest(const std::string& json,UpdateManifest& out,bool
 struct CoreUpdate { std::string name,path,sha256; size_t size=0; };
 struct CoreList { std::string version; std::vector<CoreUpdate> cores; };
 inline bool parseCoreList(const std::string& text,CoreList& out){
- static const char* allowed[]={"fceumm.nro","snes9x.nro","genesis-plus-gx.nro","melonds.nro","mupen64plus-next.nro","dekopon.nro"};
+ static const char* allowed[]={"fceumm.nro","snes9x.nro","genesis-plus-gx.nro","melonds.nro","mupen64plus-next.nro","dekopon.nro","pcsx-rearmed.nro"};
  if(text.size()>4096)return false;
  out=CoreList{};std::istringstream in(text);std::string line;
  while(std::getline(in,line)){

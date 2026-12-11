@@ -6,6 +6,8 @@
 #include <fstream>
 #include <algorithm>
 #include <cctype>
+#include <cstring>
+#include <vector>
 #include <sstream>
 #include <iomanip>
 #include <cstdint>
@@ -16,12 +18,61 @@ namespace fs=std::filesystem;
 const std::vector<PlatformInfo>& platforms(){static const std::vector<PlatformInfo> entries={
  {Platform::GBA,"gba","Game Boy Advance","GBA",""},{Platform::GB,"gb","Game Boy","GB",""},{Platform::GBC,"gbc","Game Boy Color","GBC",""},
  {Platform::NES,"nes","Nintendo Entertainment System","NES","fceumm.nro"},{Platform::SNES,"snes","Super Nintendo","SNES","snes9x.nro"},
- {Platform::Genesis,"genesis","Sega Genesis / Mega Drive","Genesis","genesis-plus-gx.nro"},{Platform::MasterSystem,"sms","Sega Master System","SMS","genesis-plus-gx.nro"},{Platform::GameGear,"gg","Sega Game Gear","GG","genesis-plus-gx.nro"},
+ {Platform::Genesis,"genesis","Sega Genesis / Mega Drive","Genesis","genesis-plus-gx.nro"},{Platform::MasterSystem,"sms","Sega Master System","SMS","genesis-plus-gx.nro"},{Platform::GameGear,"gg","Sega Game Gear","GG","genesis-plus-gx.nro"},{Platform::SegaCD,"segacd","Sega CD / Mega-CD","Sega CD","genesis-plus-gx.nro"},{Platform::PS1,"ps1","Sony PlayStation","PS1","pcsx-rearmed.nro"},
  {Platform::DS,"nds","Nintendo DS","DS","melonds.nro"},{Platform::DSi,"dsi","Nintendo DSi (experimental)","DSi","melonds.nro"},{Platform::N64,"n64","Nintendo 64 (experimental)","N64","mupen64plus-next.nro"},{Platform::N3DS,"3ds","Nintendo 3DS (experimental)","3DS","dekopon.nro"}};return entries;}
 const PlatformInfo& platformInfo(Platform p){for(auto& info:platforms())if(info.id==p)return info;static const PlatformInfo unknown{Platform::Unknown,"unknown","Unknown platform","?",""};return unknown;}
 static std::string lower(std::string text){std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return char(std::tolower(c));});return text;}
+// Disc images: a .cue sheet lists the track files (.bin) that hold the disc. The sheet is
+// the game; its tracks are hidden so a disc appears once.
+static std::vector<std::string> cueTracks(const std::string& cue){
+ std::vector<std::string> out;std::ifstream f(cue);std::string line;int lines=0;
+ while(std::getline(f,line)&&++lines<2000){
+  size_t at=line.find_first_not_of(" \t");if(at==std::string::npos||lower(line.substr(at,5))!="file ")continue;
+  size_t open=line.find('"',at),close=open==std::string::npos?open:line.find('"',open+1);
+  std::string name=open!=std::string::npos&&close!=std::string::npos?line.substr(open+1,close-open-1):line.substr(at+5,line.find(' ',at+5)-at-5);
+  if(!name.empty())out.push_back(name);
+ }
+ return out;
+}
+static bool isCueTrack(const std::string& path){
+ static std::map<std::string,std::vector<std::string>> folders; // folder -> lower-case track names used by its .cue files
+ auto folder=fs::path(path).parent_path().string();auto found=folders.find(folder);
+ if(found==folders.end()){
+  std::vector<std::string> names;std::error_code ec;
+  for(fs::directory_iterator it(folder.empty()?".":folder,ec),end;!ec&&it!=end;it.increment(ec))
+   if(lower(it->path().extension().string())==".cue")for(auto& t:cueTracks(it->path().string()))names.push_back(lower(fs::path(t).filename().string()));
+  found=folders.emplace(folder,std::move(names)).first;
+ }
+ auto name=lower(fs::path(path).filename().string());
+ return std::find(found->second.begin(),found->second.end(),name)!=found->second.end();
+}
+static bool bytesAt(std::ifstream& f,std::streamoff at,const char* text){
+ size_t n=std::strlen(text);std::string got(n,'\0');f.clear();f.seekg(at);return f.read(&got[0],std::streamsize(n))&&got==text;
+}
+// Reads a disc's data track: Sega CD discs start with SEGADISCSYSTEM; PlayStation discs
+// name their system in the ISO volume descriptor (sector 16), in raw 2352-byte or 2048-byte sectors.
+static Platform discPlatform(const std::string& track){
+ std::ifstream f(track,std::ios::binary);if(!f)return Platform::Unknown;
+ if(bytesAt(f,0,"SEGADISCSYSTEM")||bytesAt(f,0x10,"SEGADISCSYSTEM"))return Platform::SegaCD;
+ if(bytesAt(f,0x9320,"PLAYSTATION")||bytesAt(f,0x8008,"PLAYSTATION"))return Platform::PS1;
+ return Platform::Unknown;
+}
+static Platform discFolder(const std::string& folder){
+ if(folder=="ps1"||folder=="psx"||folder=="playstation")return Platform::PS1;
+ if(folder=="segacd"||folder=="megacd"||folder=="sega cd"||folder=="mega-cd"||folder=="sega-cd")return Platform::SegaCD;
+ return Platform::Unknown;
+}
 static Platform detectUncached(const std::string& path){
  auto ext=lower(fs::path(path).extension().string());auto folder=lower(fs::path(path).parent_path().filename().string());
+ if(ext==".cue"){auto tracks=cueTracks(path);Platform p=tracks.empty()?Platform::Unknown:discPlatform((fs::path(path).parent_path()/tracks.front()).string());return p!=Platform::Unknown?p:discFolder(folder);}
+ // CHD (compressed disc) does not say which console it is for: the folder decides.
+ if(ext==".chd")return discFolder(folder);
+ if(ext==".pbp")return Platform::PS1;
+ if(ext==".bin"||ext==".iso"||ext==".img"){
+  if(isCueTrack(path))return Platform::Unknown;
+  Platform p=discPlatform(path);if(p!=Platform::Unknown)return p;
+  if(ext!=".bin")return discFolder(folder);
+ }
  if(ext==".gba")return Platform::GBA;if(ext==".gbc")return Platform::GBC;
  if(ext==".gb"){std::ifstream f(path,std::ios::binary);unsigned char flag=0;f.seekg(0x143);f.read((char*)&flag,1);return f&&(flag&0x80)?Platform::GBC:Platform::GB;}
  if(ext==".nes")return Platform::NES;if(ext==".sfc"||ext==".smc")return Platform::SNES;
@@ -101,6 +152,8 @@ const char* thumbnailRepository(Platform p){
  case Platform::DSi:return "Nintendo_-_Nintendo_DSi";
  case Platform::N64:return "Nintendo_-_Nintendo_64";
  case Platform::N3DS:return "Nintendo_-_Nintendo_3DS";
+ case Platform::SegaCD:return "Sega_-_Mega-CD_-_Sega_CD";
+ case Platform::PS1:return "Sony_-_PlayStation";
  default:return nullptr;
  }
 }

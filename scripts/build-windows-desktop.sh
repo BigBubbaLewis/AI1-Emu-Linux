@@ -87,6 +87,11 @@ if need "$cores/genesis-plus-gx.a"; then
   # Its embedded zlib is left out so one zlib is linked, as on Switch and Linux.
   archive "$cores/genesis-plus-gx-src" "$cores/genesis-plus-gx.a" adler32.o crc32.o inflate.o inftrees.o zutil.o
 fi
+if need "$cores/pcsx-rearmed.a"; then
+  echo "Building PCSX ReARMed"; copy_core pcsx_rearmed; rm -rf "$cores/pcsx_rearmed-src/obj" # every object here is archived
+  coremake -C "$cores/pcsx_rearmed-src" -f Makefile.libretro STATIC_LINKING=1 HAVE_PHYSICAL_CDROM=0 >"$cores/pcsx-make.log"
+  archive "$cores/pcsx_rearmed-src/obj" "$cores/pcsx-rearmed.a" # its static build keeps the .so name on Linux
+fi
 
 # --- Windows resources: UTF-8 file names (manifest) ---------------------------------
 # activeCodePage UTF-8 (Windows 10 1903 and later) lets the app's narrow-string file
@@ -104,7 +109,9 @@ cat >"$work/obj/app.manifest" <<'EOF'
   </compatibility>
 </assembly>
 EOF
-printf '1 24 "app.manifest"\n' >"$work/obj/app.rc"
+# The AI1 Emu logo (resources/ai1emu.ico, made from romfs/app-icon.png) for Explorer, the taskbar and shortcuts.
+cp resources/ai1emu.ico "$work/obj/"
+printf '1 24 "app.manifest"\n1 ICON "ai1emu.ico"\n' >"$work/obj/app.rc"
 (cd "$work/obj" && "$WINDRES" app.rc -O coff -o app-res.o)
 
 # --- Frontend objects -----------------------------------------------------------------
@@ -121,7 +128,7 @@ shared=("$work/obj/ui_kit.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "
 link() { "$CXX" -static -s "$@" -L"$work/zlib/lib" $sdl_libs -lz -lshlwapi -lws2_32 -mwindows; }
 
 link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "${shared[@]}" "$work/obj/app-res.o" -lwinhttp -o "$bin/AI1Emu.exe"
-for core in mgba fceumm snes9x genesis-plus-gx; do
+for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" "$work/obj/app-res.o" -lpsapi -o "$bin/cores/$core.exe"
 done
 
@@ -131,13 +138,14 @@ stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$sta
 cp "$bin/AI1Emu.exe" "$stage/"
 cp "$bin"/cores/*.exe "$stage/cores/"
 cp -r romfs "$stage/romfs"
-for c in gba gb gbc nes snes genesis sms gg; do mkdir -p "$stage/data/roms/$c"; done
+for c in gba gb gbc nes snes genesis sms gg segacd ps1; do mkdir -p "$stage/data/roms/$c"; done
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
    licenses/DATABASE-ATTRIBUTION.txt licenses/libretro-database-LICENSE.txt "$stage/licenses/"
 cp vendor/mgba/LICENSE "$stage/licenses/mGBA-MPL-2.0.txt"
 cp vendor/fceumm/Copying "$stage/licenses/FCEUmm-GPL-2.0.txt"
 cp vendor/snes9x/LICENSE "$stage/licenses/Snes9x-LICENSE.txt"
 cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.txt"
+cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
 # Statically linked MinGW-w64 runtime (C runtime, winpthreads) and GCC runtime notices.
 cp /usr/share/doc/mingw-w64-x86-64-dev/copyright "$stage/licenses/MinGW-w64-runtime-COPYRIGHT.txt"
 for d in gcc-mingw-w64-x86-64-posix-runtime gcc-mingw-w64-base; do
@@ -147,12 +155,13 @@ sed 's/$/\r/' >"$stage/README.txt" <<EOF
 AI1 Emu $version - Windows preview (64-bit)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System and Game Gear games with the AI1 Emu interface and in-game menu
+Master System, Game Gear, Sega CD and PlayStation games with the AI1 Emu
+interface and in-game menu
 (save states, rewind, fast forward, cheats). DS, DSi, N64 and 3DS are not in the
 Windows build yet. This is a preview: expect rough edges.
 
 Run:    AI1Emu.exe   (F11 toggles fullscreen; AI1Emu.exe --fullscreen starts fullscreen)
-Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg), or drag a folder of
+Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1), or drag a folder of
         games onto the library window. Use your own legally obtained game files; none
         are included.
 Saves:  data\\saves   - everything stays in this folder, so it can live on a USB drive.
@@ -162,7 +171,9 @@ Keys:   arrows move, Enter = A, Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/ZR, = and - =
 Needs:  64-bit Windows 10 (version 1903 or later) or Windows 11.
 
 Each emulator is a separate program in cores\\ under its own license (see licenses\\):
-mGBA (MPL-2.0), FCEUmm (GPL-2.0), Snes9x and Genesis Plus GX (non-commercial terms).
+mGBA (MPL-2.0), FCEUmm and PCSX ReARMed (GPL-2.0), Snes9x and Genesis Plus GX
+(non-commercial terms). Sega CD needs your own BIOS in data\\system\\segacd\\; PlayStation
+runs without one, and your own (scph5501.bin) in data\\system\\ps1\\ improves compatibility.
 Source: https://github.com/BigBubbaLewis/AI1-Emu-Linux (including vendor\\ for the
 emulator sources). AI1 Emu is an independent homebrew project, unaffiliated with
 Nintendo, Sega or the game publishers.

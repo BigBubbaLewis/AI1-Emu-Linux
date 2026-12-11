@@ -75,7 +75,7 @@ static bool environment(unsigned command,void* data){switch(command){
  case RETRO_ENVIRONMENT_GET_VARIABLE:{auto* v=static_cast<retro_variable*>(data);const char* fixed=nullptr;
   if(!strcmp(v->key,"melonds_screen_layout"))fixed="Top/Bottom";else if(!strcmp(v->key,"melonds_screen_gap"))fixed="0";else if(!strcmp(v->key,"melonds_touch_mode"))fixed="Touch";else if(!strcmp(v->key,"melonds_opengl_renderer"))fixed="disabled";else if(!strcmp(v->key,"melonds_boot_directly"))fixed="enabled";else if(!strcmp(v->key,"melonds_console_mode"))fixed=platform==Platform::DSi?"DSi":"DS";
   else if(!strcmp(v->key,"melonds_threaded_renderer"))fixed=dsThreaded?"enabled":"disabled";
-  else if(!strcmp(v->key,"genesis_plus_gx_system_hw"))fixed=platform==Platform::GameGear?"game gear":platform==Platform::MasterSystem?"master system":"mega drive / genesis";
+  else if(!strcmp(v->key,"genesis_plus_gx_system_hw"))fixed=platform==Platform::GameGear?"game gear":platform==Platform::MasterSystem?"master system":platform==Platform::SegaCD?"auto":"mega drive / genesis";
   if(fixed){v->value=fixed;return true;}auto it=options.find(v->key);v->value=it==options.end()?nullptr:it->second.c_str();return v->value!=nullptr;}
  case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:*static_cast<bool*>(data)=false;return true;
  case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:*static_cast<const char**>(data)=systemDir.c_str();return true;
@@ -120,8 +120,10 @@ static void video(const void* data,unsigned w,unsigned h,size_t pitch){
  videoFrame(data,w,h,pitch);
 #endif
 }
-static void videoFrame(const void* data,unsigned w,unsigned h,size_t pitch){if(!data||data==RETRO_HW_FRAME_BUFFER_VALID)return;static unsigned lastPixel=99;if(w!=frameW||h!=frameH||pixel!=lastPixel){if(texture)SDL_DestroyTexture(texture);texture=SDL_CreateTexture(renderer,pixel==RETRO_PIXEL_FORMAT_RGB565?SDL_PIXELFORMAT_RGB565:pixel==RETRO_PIXEL_FORMAT_XRGB8888?SDL_PIXELFORMAT_ARGB8888:SDL_PIXELFORMAT_ARGB1555,SDL_TEXTUREACCESS_STREAMING,w,h);frameW=w;frameH=h;lastPixel=pixel;}if(!texture)return;SDL_UpdateTexture(texture,nullptr,data,int(pitch));
- if(session)session->captureFrame(data,w,h,pitch,pixel);if(suppressPresent)return;drawGameFrame();if(session)session->drawOverlay();
+// A null frame means "same picture as last time" (cores that dupe frames, such as PCSX ReARMed):
+// the last picture is shown again, so frames keep an even rhythm and the menu hint stays live.
+static void videoFrame(const void* data,unsigned w,unsigned h,size_t pitch){if(data==RETRO_HW_FRAME_BUFFER_VALID||(!data&&!texture))return;if(data){static unsigned lastPixel=99;if(w!=frameW||h!=frameH||pixel!=lastPixel){if(texture)SDL_DestroyTexture(texture);texture=SDL_CreateTexture(renderer,pixel==RETRO_PIXEL_FORMAT_RGB565?SDL_PIXELFORMAT_RGB565:pixel==RETRO_PIXEL_FORMAT_XRGB8888?SDL_PIXELFORMAT_ARGB8888:SDL_PIXELFORMAT_ARGB1555,SDL_TEXTUREACCESS_STREAMING,w,h);frameW=w;frameH=h;lastPixel=pixel;}if(!texture)return;SDL_UpdateTexture(texture,nullptr,data,int(pitch));
+ if(session)session->captureFrame(data,w,h,pitch,pixel);}if(suppressPresent)return;drawGameFrame();if(session)session->drawOverlay();
 #ifndef __SWITCH__
  perf.presented(fps);if(session&&host::statsOverlay())perf.draw(session->painter(),renderer,pacer.vsync?"vsync":"timer");
 #endif
@@ -136,7 +138,10 @@ static size_t samples(const int16_t* data,size_t n){audioFrames+=n;float gain=se
  if(gain<.999f){audioScratch.assign(block,block+outFrames*2);for(auto& s:audioScratch)s=int16_t(s*gain);SDL_QueueAudio(audio,audioScratch.data(),Uint32(outFrames*4));}else SDL_QueueAudio(audio,block,Uint32(outFrames*4));}return n;}
 #endif
 static void sample(int16_t a,int16_t b){int16_t v[]={a,b};samples(v,1);}
-static int16_t input(unsigned port,unsigned device,unsigned,unsigned id){if(port||(session&&session->menuOpen()))return 0;if(device==RETRO_DEVICE_POINTER){if(id==RETRO_DEVICE_ID_POINTER_PRESSED)return touch||(held&HidNpadButton_StickR);if(id==RETRO_DEVICE_ID_POINTER_X)return int16_t(touchX*65536/256-32768);if(id==RETRO_DEVICE_ID_POINTER_Y)return int16_t((192+touchY)*65536/384-32768);return 0;}if(device!=RETRO_DEVICE_JOYPAD)return 0;static const uint64_t keys[]={HidNpadButton_B,HidNpadButton_Y,HidNpadButton_Minus,HidNpadButton_Plus,HidNpadButton_Up,HidNpadButton_Down,HidNpadButton_Left,HidNpadButton_Right,HidNpadButton_A,HidNpadButton_X,HidNpadButton_L,HidNpadButton_R};return id<12&&(held&keys[id])?1:0;}
+static int16_t input(unsigned port,unsigned device,unsigned,unsigned id){if(port||(session&&session->menuOpen()))return 0;if(device==RETRO_DEVICE_POINTER){if(id==RETRO_DEVICE_ID_POINTER_PRESSED)return touch||(held&HidNpadButton_StickR);if(id==RETRO_DEVICE_ID_POINTER_X)return int16_t(touchX*65536/256-32768);if(id==RETRO_DEVICE_ID_POINTER_Y)return int16_t((192+touchY)*65536/384-32768);return 0;}if(device!=RETRO_DEVICE_JOYPAD)return 0;static const uint64_t keys[]={HidNpadButton_B,HidNpadButton_Y,HidNpadButton_Minus,HidNpadButton_Plus,HidNpadButton_Up,HidNpadButton_Down,HidNpadButton_Left,HidNpadButton_Right,HidNpadButton_A,HidNpadButton_X,HidNpadButton_L,HidNpadButton_R};
+ // PS1: L2/R2 on ZL/ZR (quick save/load then need Minus held, as on N64).
+ if(platform==Platform::PS1&&(id==RETRO_DEVICE_ID_JOYPAD_L2||id==RETRO_DEVICE_ID_JOYPAD_R2))return (held&(id==RETRO_DEVICE_ID_JOYPAD_L2?HidNpadButton_ZL:HidNpadButton_ZR))&&!(held&HidNpadButton_Minus)?1:0;
+ return id<12&&(held&keys[id])?1:0;}
 static std::vector<char> read(const std::string& p){std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f)return {};auto n=f.tellg();if(n<=0||n>512LL*1024*1024)return {};std::vector<char> out(static_cast<size_t>(n));f.seekg(0);f.read(out.data(),out.size());return f?std::move(out):std::vector<char>{};}
 static std::vector<char> readRom(const std::string& p){
  std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f){abortError="ROM could not be opened.";return {};}
@@ -156,6 +161,7 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
  fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu 0.5 core launch\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
  if(platform==Platform::DSi){for(const char* name:{"dsi_bios7.bin","dsi_bios9.bin","dsi_firmware.bin","dsi_nand.bin"})if(!fs::exists(systemDir+"/"+name)){returnToLibrary("DSi requires your own BIOS, firmware and NAND in system/dsi. DSi states are unsupported.");return 1;}}
+ if(platform==Platform::SegaCD){bool bios=false;for(const char* name:{"bios_CD_U.bin","bios_CD_E.bin","bios_CD_J.bin"})bios=bios||fs::exists(systemDir+"/"+name);if(!bios){returnToLibrary("Sega CD needs your own BIOS in system/segacd/: bios_CD_U.bin (US), bios_CD_E.bin (Europe) or bios_CD_J.bin (Japan).");return 1;}}
  padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&padState);padInitializeDefault(&abortPad);hidInitializeTouchScreen();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){returnToLibrary("Core could not initialize SDL.");return 1;}
  SDL_Window* window=SDL_CreateWindow("AI1 Emu",0,0,1280,720,0);
@@ -175,6 +181,9 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  auto persist=[&]{size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* ptr=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(ptr&&size&&!write(prefix+".sav",ptr,size))failure="Game save write failed. Check free SD space.";};
  CoreHooks hooks;hooks.serializeSize=[]{return retro_serialize_size();};hooks.serialize=[](void* d,size_t s){return retro_serialize(d,s);};hooks.unserialize=[](const void* d,size_t s){return retro_unserialize(d,s);};hooks.reset=[]{retro_reset();};hooks.cheatReset=[]{retro_cheat_reset();};hooks.cheatSet=[](unsigned i,bool on,const char* c){retro_cheat_set(i,on,c);};
  SessionOptions opt;opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
+ // Disc consoles: save states are several MB, too large to keep one per frame for rewind.
+ if(platform==Platform::PS1||platform==Platform::SegaCD)opt.rewind=false;
+ if(platform==Platform::PS1)opt.triggerButtons=true;
  if(opt.dualScreen){opt.hotkeys=false;opt.rewind=false;opt.screenModes=false;opt.looks=false;opt.dsLayout=&layout;opt.cheatsNote="";}
  if(platform==Platform::DSi){opt.states=false;opt.statesNote="DSi save states are not supported by this emulator. Your game's own saves still work.";}
  GameSession menu(renderer,root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;
