@@ -12,6 +12,15 @@
 
 namespace desktop {
 
+// setenv is not available on Windows.
+inline void setEnv(const char* name, const char* value) {
+#ifdef _WIN32
+ _putenv_s(name, value);
+#else
+ setenv(name, value, 1);
+#endif
+}
+
 inline std::string settingsFile() { const char* f = std::getenv("AI1EMU_DESKTOP_FILE"); return f ? f : ""; }
 
 inline bool savedFullscreen() {
@@ -27,7 +36,7 @@ inline bool isFullscreen(SDL_Window* w) { return w && (SDL_GetWindowFlags(w) & S
 inline void setFullscreen(SDL_Window* w, bool on, bool remember) {
  if (!w) return;
  SDL_SetWindowFullscreen(w, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
- setenv("AI1EMU_FULLSCREEN", on ? "1" : "0", 1);
+ setEnv("AI1EMU_FULLSCREEN", on ? "1" : "0");
  if (!on) SDL_ShowCursor(SDL_ENABLE);
  if (remember && !settingsFile().empty()) { std::ofstream f(settingsFile()); f << "fullscreen=" << (on ? 1 : 0) << "\n"; }
 }

@@ -9,7 +9,7 @@
 namespace {
 void networkStop() { curl_global_cleanup(); socketExit(); }
 }
-#elif defined(AI1EMU_DESKTOP_NETWORK)
+#elif defined(AI1EMU_DESKTOP_NETWORK) && !defined(_WIN32)
 #include <curl/curl.h>
 #endif
 bool networkStart() {
@@ -25,6 +25,9 @@ bool networkStart() {
  appLog("Network: ready");
  ready = true;
  std::atexit(networkStop); // after main() returns, once every download thread has been joined
+ return true;
+#elif defined(AI1EMU_DESKTOP_NETWORK) && defined(_WIN32)
+ // Windows desktop: downloads use WinHTTP, which needs no global start-up.
  return true;
 #elif defined(AI1EMU_DESKTOP_NETWORK)
  // Desktop: the operating system's network is already up; only HTTPS needs starting.

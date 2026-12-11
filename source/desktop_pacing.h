@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include "audio_resample.h"
 
 struct DesktopPacer {
  bool vsync = false;      // current mode
@@ -33,10 +34,7 @@ struct DesktopPacer {
  double rateRatio = 1;    // device rate / core rate, when the core changes its sample rate mid-game
  uint32_t target = 0;     // audio queue target in bytes
  const char* reason = "";
- // Resampler state (interleaved stereo, linear, keeps its phase between blocks).
- double phase = 0;
- int16_t prevL = 0, prevR = 0;
- std::vector<int16_t> out;
+ AudioResampler resampler;
  // vsync check: loop period measured over frames 30..150.
  unsigned frames = 0;
  double measureStart = 0, lastLoop = 0;
@@ -94,27 +92,6 @@ struct DesktopPacer {
  }
 
  // Returns the block to queue: the input itself when no resampling is needed.
- const int16_t* resample(const int16_t* in, size_t frames, double f, size_t& outFrames) {
-  if (std::fabs(f - 1) < 1e-6 || frames == 0) { outFrames = frames; if (frames) { prevL = in[frames * 2 - 2]; prevR = in[frames * 2 - 1]; } return in; }
-  double step = 1.0 / f; // input frames advanced per output frame
-  out.clear();
-  out.reserve(size_t(double(frames) * f) * 2 + 8);
-  // Position -1 is the last sample of the previous block, so blocks join without clicks.
-  double pos = phase - 1;
-  while (pos < double(frames) - 1) {
-   int i = int(std::floor(pos));
-   double frac = pos - i;
-   int16_t aL = i < 0 ? prevL : in[i * 2], aR = i < 0 ? prevR : in[i * 2 + 1];
-   int16_t bL = in[(i + 1) * 2], bR = in[(i + 1) * 2 + 1];
-   out.push_back(int16_t(aL + (bL - aL) * frac));
-   out.push_back(int16_t(aR + (bR - aR) * frac));
-   pos += step;
-  }
-  phase = pos - (double(frames) - 1);
-  prevL = in[frames * 2 - 2];
-  prevR = in[frames * 2 - 1];
-  outFrames = out.size() / 2;
-  return out.data();
- }
+ const int16_t* resample(const int16_t* in, size_t frames, double f, size_t& outFrames) { return resampler.process(in, frames, f, outFrames); }
 };
 #endif

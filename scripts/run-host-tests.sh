@@ -23,7 +23,7 @@ cp "$MINGW/bin/SDL2.dll" "$OUT/" 2>/dev/null || true
 for dll in zlib1.dll libwinpthread-1.dll; do [ -f "$MINGW/bin/$dll" ] && cp "$MINGW/bin/$dll" "$OUT/"; done
 export PATH="$PWD/$OUT:$PATH"
 for t in touch_test yellow_artwork_test ui_storage_test game_session_test platform_test library_duplicates_test update_manifest_test core_list_test; do run $t; done
-for t in safe_file_test update_install_test ds_audio_test; do
+for t in safe_file_test update_install_test ds_audio_test audio_resample_test; do
  "${CXX[@]}" tests/$t.cpp "${LIBS[@]}" -o "$OUT/$t.exe"
  run "$t"
 done

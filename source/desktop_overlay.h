@@ -13,6 +13,14 @@
 #ifdef __linux__
 #include <unistd.h>
 #endif
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <psapi.h>
+#endif
 
 struct PerfOverlay {
  double windowStart = 0, cpuStart = 0, runMs = 0;
@@ -36,6 +44,11 @@ struct PerfOverlay {
   unsigned long long ut = 0, st = 0;
   if (std::sscanf(p + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu", &ut, &st) != 2) return -1;
   return double(ut + st) / double(sysconf(_SC_CLK_TCK));
+#elif defined(_WIN32)
+  FILETIME created, exited, kernel, user;
+  if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return -1;
+  auto ticks = [](const FILETIME& f) { return double((unsigned long long)f.dwHighDateTime << 32 | f.dwLowDateTime); };
+  return (ticks(kernel) + ticks(user)) / 1e7; // 100 ns units
 #else
   return -1;
 #endif
@@ -48,6 +61,10 @@ struct PerfOverlay {
   int ok = std::fscanf(f, "%llu %llu", &size, &rss);
   std::fclose(f);
   return ok == 2 ? double(rss) * double(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0) : -1;
+#elif defined(_WIN32)
+  PROCESS_MEMORY_COUNTERS counters{};
+  if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters)) return -1;
+  return double(counters.WorkingSetSize) / (1024.0 * 1024.0);
 #else
   return -1;
 #endif

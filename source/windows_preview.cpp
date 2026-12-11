@@ -19,11 +19,24 @@
 #endif
 #include <functional>
 #include <algorithm>
+// Real emulation through runner programs: always on Linux; on Windows when built with
+// AI1EMU_WINDOWS_GAMES (scripts/build-windows-desktop.sh). Without it the Windows build
+// stays the interface-only preview with a generated game picture.
+#if defined(__linux__) || (defined(_WIN32) && defined(AI1EMU_WINDOWS_GAMES))
+#define AI1EMU_DESKTOP_GAMES 1
+#include <fstream>
+#endif
 #ifdef __linux__
 #include <cerrno>
-#include <fstream>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
+#if defined(_WIN32) && defined(AI1EMU_DESKTOP_GAMES)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 #include <cstdio>
 #include <cstdlib>
@@ -82,6 +95,57 @@ static bool runRunner(const std::string& runner, const std::vector<std::string>&
  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
  return true;
 }
+#elif defined(AI1EMU_DESKTOP_GAMES)
+// Windows: the same runner design, with <app>\cores\<core>.exe started by CreateProcess.
+static std::wstring widen(const std::string& s) {
+ if (s.empty()) return {};
+ int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+ std::wstring w(size_t(n), L'\0');
+ MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), n);
+ return w;
+}
+static std::string runnerFor(Platform platform) {
+ std::wstring buf(32768, L'\0');
+ DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
+ if (!n || n >= buf.size()) return {};
+ buf.resize(n);
+ std::string core = platformInfo(platform).core;
+ if (core.empty()) core = "mgba"; // GBA / GB / GBC run in-process on Switch
+ if (core.size() > 4 && core.compare(core.size() - 4, 4, ".nro") == 0) core.resize(core.size() - 4);
+ std::error_code ec;
+ auto path = fs::path(buf).parent_path() / "cores" / (core + ".exe");
+ return fs::exists(path, ec) ? path.u8string() : std::string();
+}
+// Quotes one argument the way CommandLineToArgvW and the C runtime read it back.
+static void appendArgument(std::wstring& line, const std::wstring& arg) {
+ if (!line.empty()) line += L' ';
+ line += L'"';
+ size_t slashes = 0;
+ for (wchar_t c : arg) {
+  if (c == L'\\') { ++slashes; continue; }
+  if (c == L'"') line.append(slashes * 2 + 1, L'\\');
+  else line.append(slashes, L'\\');
+  slashes = 0;
+  line += c;
+ }
+ line.append(slashes * 2, L'\\');
+ line += L'"';
+}
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args) {
+ std::wstring exe = widen(runner), line;
+ appendArgument(line, exe);
+ for (auto& a : args) appendArgument(line, widen(a));
+ desktop::setEnv("AI1EMU_HINTS", ui::keyboardHints ? "keys" : "pad"); // inherited by the runner
+ STARTUPINFOW si{};
+ si.cb = sizeof si;
+ PROCESS_INFORMATION pi{};
+ if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+ // Keep the (hidden) window responsive to the system while the game runs.
+ while (WaitForSingleObject(pi.hProcess, 50) == WAIT_TIMEOUT) SDL_PumpEvents();
+ CloseHandle(pi.hThread);
+ CloseHandle(pi.hProcess);
+ return true;
+}
 #endif
 
 // A small generated top-down scene that stands in for a GBA game picture.
@@ -105,20 +169,37 @@ static std::vector<Uint32> fakeFrame(int seed) {
 
 int main(int argc, char** argv) {
  SDL_SetMainReady();
+#if defined(_WIN32) && defined(AI1EMU_DESKTOP_GAMES)
+ // Windows: games, saves and settings live in data\ beside AI1Emu.exe (portable), so a
+ // shortcut that starts elsewhere still finds them. AI1EMU_PREVIEW_ROOT overrides this.
+ if (!std::getenv("AI1EMU_PREVIEW_ROOT")) {
+  std::wstring buf(32768, L'\0');
+  DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
+  if (n && n < buf.size()) { buf.resize(n); SetCurrentDirectoryW(fs::path(buf).parent_path().c_str()); }
+  std::error_code ec;
+  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
+ }
+#endif
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
  desktop::openControllers();
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-#ifdef __linux__
+#if defined(__linux__)
  const char* title = "AI1 Emu v" AI1EMU_VERSION " - Linux preview";
+#elif defined(AI1EMU_DESKTOP_GAMES)
+ const char* title = "AI1 Emu v" AI1EMU_VERSION " - Windows preview";
 #else
  const char* title = "AI1 Emu v" AI1EMU_VERSION " - UI preview";
 #endif
  bool capture = argc > 1 && std::string(argv[1]) == "--capture";
  bool fullscreenArg = false;
- for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--fullscreen") fullscreenArg = true;
+ std::string playArg; // --play <game>: start that game at once (for shortcuts), then show the library
+ for (int i = 1; i < argc; ++i) {
+  if (std::string(argv[i]) == "--fullscreen") fullscreenArg = true;
+  else if (std::string(argv[i]) == "--play" && i + 1 < argc) playArg = argv[++i];
+ }
  const auto root = retroverseRoot();
  // Desktop window choices (fullscreen) are remembered in the data folder and passed to games.
- if (!capture) setenv("AI1EMU_DESKTOP_FILE", (root + "desktop.txt").c_str(), 1);
+ if (!capture) desktop::setEnv("AI1EMU_DESKTOP_FILE", (root + "desktop.txt").c_str());
  SDL_Window* w = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
  if (!capture) { desktop::prepareWindow(w); if (fullscreenArg) desktop::setFullscreen(w, true, true); }
  desktop::CursorAutoHide cursor;
@@ -156,11 +237,11 @@ int main(int argc, char** argv) {
   auto showFrame = [&](int seed) { frame = fakeFrame(seed); SDL_UpdateTexture(gameTexture, nullptr, frame.data(), 240 * 4); if (session) session->captureFrame(frame.data(), 240, 160, 240 * 4, 1); };
   std::vector<char> fakeState(64 * 1024, 7);
   auto startGame = [&](const std::string& path, bool resume) {
-#ifdef __linux__
+#ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
     auto platform = detectPlatform(path);
     auto runner = runnerFor(platform);
-    if (runner.empty()) { ui.toast("This console's emulator is not in the Linux build yet."); return; }
+    if (runner.empty()) { ui.toast("This console's emulator is not in this build yet."); return; }
     SDL_HideWindow(w);
     if (!runRunner(runner, {path, root, std::to_string(int(platform)), resume ? "resume" : "play", ui.coverFor(path)})) ui.toast("Could not start this console's emulator.");
     SDL_ShowWindow(w);
@@ -214,6 +295,13 @@ int main(int argc, char** argv) {
   uint32_t lastPad = 0;
   int shot = 0;
   auto save = [&](const char* name) { render(); char file[96]; std::snprintf(file, sizeof file, "screenshots/%02d-%s.bmp", ++shot, name); return screenshot(r, file); };
+#ifdef AI1EMU_DESKTOP_GAMES
+  if (!capture && !playArg.empty()) {
+   std::error_code ec;
+   if (detectPlatform(playArg) != Platform::Unknown && fs::is_regular_file(playArg, ec)) startGame(fs::absolute(playArg, ec).string(), false);
+   else ui.toast("Could not open that game file");
+  }
+#endif
   while (running) {
    SDL_Event e;
    while (SDL_PollEvent(&e)) {

@@ -148,6 +148,22 @@ Testing of the 0.5.17 package (built on Ubuntu 24.04 under WSL2; needs glibc 2.3
 
 Pokémon Emerald timing, measured with the runner's built-in statistics (`AI1EMU_TEST_FRAMES=1800`, 30 seconds from boot without input, WSLg on Windows 11, X11 video, OpenGL renderer, 60 Hz display, default settings): before the changes, 64 frames arrived more than 25 ms after the previous one and the audio queue was cleared 39 times (each an audible skip). After them, in the better of two runs, 11 late frames and no audio clears, 16.8 ms average frame gap. The other run had one 6.7-second freeze while the WSLg audio server stopped accepting sound, then 16 late frames. These are single runs on one PC under WSLg, not a benchmark. Controllers and longer play sessions have not been checked, and the package has not been tested on a physical Linux PC.
 
+### Windows preview with games
+
+The same library and emulator runners also build for 64-bit Windows 10 (1903 or later) and 11, cross-compiled with MinGW-w64 on Linux or WSL (`sudo apt install build-essential cmake rsync mingw-w64 python3`):
+
+```sh
+bash scripts/build-windows-desktop.sh
+```
+
+It writes `build/windows-desktop/AI1-Emu-v<version>-Windows-Preview-x64.zip`: extract it and run `AI1Emu.exe`. Everything is statically linked (no DLLs), the runners are `cores\<core>.exe` started with `CreateProcess`, and games, saves and settings live in `data\` beside the app, so the folder is portable. Box art downloads use Windows' WinHTTP. A UTF-8 manifest lets games with accented names open. `AI1Emu.exe --play <game>` starts a game directly (also on Linux). `scripts/build-windows-preview.sh` still builds the interface-only preview without emulation.
+
+Testing of the 0.5.17 Windows package, on one Windows 11 PC (native, not WSL): each runner ran 180 frames of the test programs with the expected picture and audio reaching an open device; the library's 17-screen capture tour passed; launching Pokémon Emerald from the library with `--play` started the emulator and returned to the library. Emerald timing (same method as above, a copy named `Pokémon Emerald.gba`, Direct3D renderer, 60 Hz display): 16.8 ms average frame gap, 21 frames later than 25 ms, no audio clears, sound sent and played at the same rate. Single run, not a benchmark. Owner play, controllers and other Windows PCs have not been checked. The 0.5.17 Windows package is published as a preview pre-release (not a stable release) in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview).
+
+### Switch: Emerald audio
+
+The Switch runner has the same sample-rate problem: it opened its audio device at mGBA's first rate and ignored the change. Since this version it converts sound to the device's rate with the same converter as the desktop (`source/audio_resample.h`, host test `tests/audio_resample_test.cpp`). The Switch build has **not been compiled or tested** with this change: devkitPro's package servers refused automated downloads (HTTP 403), so the toolchain could not be installed here. The box-art downloader shared with the Switch app also changed (its curl request moved into a function so Windows can use WinHTTP; same settings), and is likewise untested on Switch.
+
 Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKING.md). Standardized hardware measurements have not been published yet. Reports identify the build, device, settings and measurement method.
 
 ## Credits and licensing

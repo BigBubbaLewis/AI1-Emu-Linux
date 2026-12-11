@@ -18,6 +18,10 @@
 #include "safe_file.h"
 #include "cpu_boost.h"
 #include "runner_stats.h"
+#include "audio_resample.h"
+#ifdef __SWITCH__
+static AudioResampler switchRate;static double switchRateRatio=1;
+#endif
 #ifndef __SWITCH__
 #include "desktop_pacing.h"
 #include "desktop_overlay.h"
@@ -84,11 +88,10 @@ static bool environment(unsigned command,void* data){switch(command){
   // Some games change the core's sample rate after starting (mGBA follows the GBA's sound
   // resolution: Pokemon Emerald switches from 32768 Hz to 65536 Hz). Playing the
   // new rate on a device opened at the old one made sound pile up and be cut every half second.
-  // Desktop converts sound to the open device's rate (reopening the device stalled for seconds under WSLg).
+  // Sound is converted to the open device's rate (reopening the device stalled for seconds under WSLg).
   if(audio&&av->timing.sample_rate>1000){unsigned rate=unsigned(av->timing.sample_rate+.5);
 #ifdef __SWITCH__
-   // Unchanged on Switch until it can be tested on hardware; logged so the effect can be checked.
-   if(rate!=audioRate)logMessage(RETRO_LOG_INFO,"Audio rate changed: core %u Hz, device %u Hz (not converted)\n",rate,audioRate);
+   double ratio=double(audioRate)/rate;if(std::fabs(ratio-switchRateRatio)>1e-9){logMessage(RETRO_LOG_INFO,"Audio rate changed: core %u Hz, device %u Hz\n",rate,audioRate);switchRateRatio=ratio;}
 #else
    double ratio=double(audioRate)/rate;if(std::fabs(ratio-pacer.rateRatio)>1e-9){logMessage(RETRO_LOG_INFO,"Audio rate changed: core %u Hz, device %u Hz\n",rate,audioRate);pacer.rateRatio=ratio;}
 #endif
@@ -128,7 +131,9 @@ static size_t samples(const int16_t* data,size_t n){audioFrames+=n;float gain=se
 #ifndef __SWITCH__
  size_t outFrames=n;const int16_t* block=pacer.resample(data,n,pacer.factor(SDL_GetQueuedAudioSize(audio)),outFrames);if(gain<.999f){audioScratch.assign(block,block+outFrames*2);for(auto& s:audioScratch)s=int16_t(s*gain);SDL_QueueAudio(audio,audioScratch.data(),Uint32(outFrames*4));}else SDL_QueueAudio(audio,block,Uint32(outFrames*4));{auto& st=runner_stats::get();double t=runner_stats::now();if(st.firstAudio==0)st.firstAudio=t;else st.queuedBytes+=outFrames*4;st.lastAudio=t;st.lastQueue=SDL_GetQueuedAudioSize(audio);}}return n;}
 #else
- if(gain<.999f){audioScratch.assign(data,data+n*2);for(auto& s:audioScratch)s=int16_t(s*gain);SDL_QueueAudio(audio,audioScratch.data(),Uint32(n*4));}else SDL_QueueAudio(audio,data,Uint32(n*4));}return n;}
+ // After a mid-game sample-rate change, sound is converted to the device's rate (switchRateRatio).
+ size_t outFrames=n;const int16_t* block=switchRate.process(data,n,switchRateRatio,outFrames);
+ if(gain<.999f){audioScratch.assign(block,block+outFrames*2);for(auto& s:audioScratch)s=int16_t(s*gain);SDL_QueueAudio(audio,audioScratch.data(),Uint32(outFrames*4));}else SDL_QueueAudio(audio,block,Uint32(outFrames*4));}return n;}
 #endif
 static void sample(int16_t a,int16_t b){int16_t v[]={a,b};samples(v,1);}
 static int16_t input(unsigned port,unsigned device,unsigned,unsigned id){if(port||(session&&session->menuOpen()))return 0;if(device==RETRO_DEVICE_POINTER){if(id==RETRO_DEVICE_ID_POINTER_PRESSED)return touch||(held&HidNpadButton_StickR);if(id==RETRO_DEVICE_ID_POINTER_X)return int16_t(touchX*65536/256-32768);if(id==RETRO_DEVICE_ID_POINTER_Y)return int16_t((192+touchY)*65536/384-32768);return 0;}if(device!=RETRO_DEVICE_JOYPAD)return 0;static const uint64_t keys[]={HidNpadButton_B,HidNpadButton_Y,HidNpadButton_Minus,HidNpadButton_Plus,HidNpadButton_Up,HidNpadButton_Down,HidNpadButton_Left,HidNpadButton_Right,HidNpadButton_A,HidNpadButton_X,HidNpadButton_L,HidNpadButton_R};return id<12&&(held&keys[id])?1:0;}
