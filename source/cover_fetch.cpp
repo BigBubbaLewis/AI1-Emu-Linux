@@ -25,6 +25,11 @@ const size_t coverLimit = 4 * 1024 * 1024; // covers are small; refuse anything 
 // Windows: WinHTTP (part of Windows, uses the system's certificates and proxy settings).
 // HTTPS only, no redirects, 8 s to connect and 30 s per transfer, like the curl version.
 struct Handle { HINTERNET h = nullptr; ~Handle() { if (h) WinHttpCloseHandle(h); } };
+// The request being downloaded. Closing it from another thread makes the blocking
+// WinHTTP call return at once, so closing the library never waits for a slow server.
+std::atomic<HINTERNET> activeRequest{nullptr};
+struct ActiveRequest { ~ActiveRequest() { if (HINTERNET h = activeRequest.exchange(nullptr)) WinHttpCloseHandle(h); } };
+void cancelHttps() { if (HINTERNET h = activeRequest.exchange(nullptr)) WinHttpCloseHandle(h); }
 bool httpsGet(const std::string& url, std::string& body, long& status, std::string& error, const std::atomic<bool>& stop) {
  std::wstring wurl(url.begin(), url.end()); // cover URLs are percent-encoded ASCII
  wchar_t host[256] = {}, path[4096] = {};
@@ -34,13 +39,17 @@ bool httpsGet(const std::string& url, std::string& body, long& status, std::stri
  parts.lpszUrlPath = path; parts.dwUrlPathLength = 4095;
  if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) { error = "unsupported URL"; return false; }
  std::string agent = "AI1Emu/" AI1EMU_VERSION;
- Handle session{WinHttpOpen(std::wstring(agent.begin(), agent.end()).c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+ Handle session{WinHttpOpen(std::wstring(agent.begin(), agent.end()).c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
  if (!session.h) { error = "WinHttpOpen " + std::to_string(GetLastError()); return false; }
  WinHttpSetTimeouts(session.h, 8000, 8000, 30000, 30000);
  Handle connection{WinHttpConnect(session.h, host, parts.nPort, 0)};
  if (!connection.h) { error = "WinHttpConnect " + std::to_string(GetLastError()); return false; }
- Handle request{WinHttpOpenRequest(connection.h, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
- if (!request.h) { error = "WinHttpOpenRequest " + std::to_string(GetLastError()); return false; }
+ HINTERNET req = WinHttpOpenRequest(connection.h, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+ if (!req) { error = "WinHttpOpenRequest " + std::to_string(GetLastError()); return false; }
+ activeRequest = req;
+ ActiveRequest closeRequest; // closed here, or earlier by cancelHttps()
+ struct { HINTERNET h; } request{req};
+ if (stop) return true;
  DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
  WinHttpSetOption(request.h, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
  if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request.h, nullptr)) {
@@ -62,6 +71,7 @@ bool httpsGet(const std::string& url, std::string& body, long& status, std::stri
  return true;
 }
 #else
+void cancelHttps() {} // curl's progress callback sees stop and ends the transfer
 bool httpsGet(const std::string& url, std::string& body, long& status, std::string& error, const std::atomic<bool>& stop) {
  struct Sink { std::string* data; } sink{&body};
  CURL* curl = curl_easy_init();
@@ -98,6 +108,7 @@ bool httpsGet(const std::string& url, std::string& body, long& status, std::stri
 CoverFetcher::~CoverFetcher() {
  { std::lock_guard<std::mutex> lock(mutex); stop = true; }
  wake.notify_all();
+ cancelHttps();
  if (thread) SDL_WaitThread(thread, nullptr);
 }
 

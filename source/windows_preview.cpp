@@ -169,6 +169,8 @@ static std::vector<Uint32> fakeFrame(int seed) {
 
 int main(int argc, char** argv) {
  SDL_SetMainReady();
+ std::error_code startEc;
+ const fs::path startDir = fs::current_path(startEc); // --play paths are relative to this
 #if defined(_WIN32) && defined(AI1EMU_DESKTOP_GAMES)
  // Windows: games, saves and settings live in data\ beside AI1Emu.exe (portable), so a
  // shortcut that starts elsewhere still finds them. AI1EMU_PREVIEW_ROOT overrides this.
@@ -298,7 +300,9 @@ int main(int argc, char** argv) {
 #ifdef AI1EMU_DESKTOP_GAMES
   if (!capture && !playArg.empty()) {
    std::error_code ec;
-   if (detectPlatform(playArg) != Platform::Unknown && fs::is_regular_file(playArg, ec)) startGame(fs::absolute(playArg, ec).string(), false);
+   fs::path game(playArg);
+   if (game.is_relative() && !startDir.empty()) game = startDir / game;
+   if (detectPlatform(playArg) != Platform::Unknown && fs::is_regular_file(game, ec)) startGame(game.lexically_normal().string(), false);
    else ui.toast("Could not open that game file");
   }
 #endif
@@ -318,8 +322,9 @@ int main(int argc, char** argv) {
     cursor.event(e);
     if (!capture && e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F11 && !e.key.repeat) desktop::setFullscreen(w, !desktop::isFullscreen(w), true);
     // Drag a folder (or a game inside one) onto the window to add it as a game folder; F5 rescans.
-    if (!capture && !session && e.type == SDL_DROPFILE && e.drop.file) {
-     std::string dropped = e.drop.file; SDL_free(e.drop.file);
+    if (e.type == SDL_DROPFILE && e.drop.file) {
+     std::string dropped = e.drop.file; SDL_free(e.drop.file); // freed even when the drop is ignored
+     if (capture || session) continue;
      std::error_code ec; std::string folder = std::filesystem::is_directory(dropped, ec) ? dropped : std::filesystem::path(dropped).parent_path().string();
      if (addGameFolder(root, folder)) { size_t before = ui.all.size(); ui.setGames(scanLibrary(root)); ui.toast("Added game folder: " + std::to_string(ui.all.size() > before ? ui.all.size() - before : 0) + " new games"); }
      else ui.toast("That folder is already in your library");

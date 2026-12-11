@@ -120,7 +120,9 @@ bool addGameFolder(const std::string& root,const std::string& folder){
  auto clean=fs::path(folder).lexically_normal().string();while(clean.size()>1&&(clean.back()=='/'||clean.back()=='\\'))clean.pop_back();
  auto inside=fs::relative(clean,root+"roms",ec).generic_string();if(!ec&&!inside.empty()&&inside.rfind("..",0)!=0)return false;
  for(auto& known:extraGameFolders(root))if(known==clean)return false;
- std::ofstream out(root+"game-folders.txt",std::ios::app);out<<clean<<"\n";return bool(out);
+ // A hand-edited list may not end with a line break: add one so the new folder gets its own line.
+ bool needBreak=false;{std::ifstream old(root+"game-folders.txt",std::ios::binary|std::ios::ate);if(old&&old.tellg()>0){old.seekg(-1,std::ios::end);char last=0;old.get(last);needBreak=last!='\n';}}
+ std::ofstream out(root+"game-folders.txt",std::ios::app);if(needBreak)out<<"\n";out<<clean<<"\n";return bool(out);
 }
 std::vector<std::string> scanLibrary(const std::string& root){
  std::vector<std::string> all;std::error_code error;fs::recursive_directory_iterator it(root+"roms",fs::directory_options::skip_permission_denied,error),end;
