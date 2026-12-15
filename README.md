@@ -1,3 +1,5 @@
+> **This repository has moved.** AI1 Emu's source and downloads for every platform (Switch, Windows, Linux and Android) are now in [BigBubbaLewis/AI1-Emu](https://github.com/BigBubbaLewis/AI1-Emu) ([Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases)). This repository is archived: its releases stay downloadable, but nothing new is added here.
+
 <p align="center"><img src="docs/images/banner.svg" alt="AI1 Emu — All In 1 Emulator" width="100%"></p>
 
 <p align="center"><strong>Your retro library. One place to play.</strong><br>A controller-and-touch homebrew frontend for Nintendo Switch.</p>
